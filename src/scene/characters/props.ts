@@ -74,9 +74,9 @@ export function isHeldPropKind(kind: string): kind is HeldPropKind {
 
 /**
  * Determine which held prop (if any) should be attached to `Attach_HandR`.
- * Hides `laptop`, `document`, and `phone` when seated at a desk-surface clip
- * (`sit_type`, `sit_read`, `sit_phone`, `sleep_desk`, `sit_work`, `nap_desk`, `review`)
- * so the carried item does not clip through the desk.
+ * Reading shows the paper and a call shows the phone, whatever was carried in.
+ * Otherwise `laptop`, `document` and `phone` are hidden at the other desk clips
+ * (typing, napping) so the carried item does not clip through the desk.
  */
 export function resolveHeldProp(
   poseOrClip: string,
@@ -87,6 +87,9 @@ export function resolveHeldProp(
   if (poseOrClip === 'karaoke') return 'mic'
   if (poseOrClip === 'coffee' || poseOrClip === 'coffee_drink' || poseOrClip === 'drink') return 'cup'
   if (poseOrClip === 'tea') return seated ? null : 'cup'
+  // The seated clips that are about a thing in the hand show that thing.
+  if (seated && poseOrClip === 'sit_read') return 'document'
+  if (seated && poseOrClip === 'sit_phone') return 'phone'
 
   if (!carrying) return null
   if (SLEEP_CLIPS.has(poseOrClip)) return null
