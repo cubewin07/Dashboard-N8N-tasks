@@ -211,6 +211,13 @@ describe('seated people never play standing clips (2026-12-03)', () => {
     expect(pleased.eyes).toBe('happy')
   })
 
+  it('people waiting on a bench mostly check their phone, couriers hold the paper', () => {
+    const clips = [0, 1, 2, 3, 4, 5].map((seed) => resolveActionClip('wait_seat', { seated: true, personSeed: seed }).clip)
+    expect(clips.filter((c) => c === 'sit_phone').length).toBe(4)
+    expect(clips.filter((c) => c === 'sit_idle').length).toBe(2)
+    expect(resolveActionClip('wait_seat', { seated: true, personSeed: 1, carrying: 'document' }).clip).toBe('sit_idle')
+  })
+
   it('standing people keep the standing clips', () => {
     expect(resolveActionClip('listen').clip).toBe('listen')
     expect(resolveActionClip('done').clip).toBe('celebrate')

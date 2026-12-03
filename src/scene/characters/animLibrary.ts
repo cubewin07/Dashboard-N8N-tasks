@@ -285,9 +285,11 @@ function mapActionToClip(poseOrAction: string, opts: ResolveActionClipOptions): 
     case 'ride':
     case 'elevator_wait':
       return 'elevator_wait'
+    case 'wait_seat':
+      // Waiting on a bench: most people check their phone; a courier keeps the paper in hand.
+      return !opts.carrying && ((opts.personSeed ?? 0) >>> 0) % 3 !== 0 ? 'sit_phone' : 'sit_idle'
     case 'sit':
     case 'sit_idle':
-    case 'wait_seat':
     case 'play_boardgame':
     case 'tea_sit':
       return 'sit_idle'
