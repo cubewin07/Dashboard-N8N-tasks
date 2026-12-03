@@ -32,7 +32,7 @@ export const TUNING = {
   /** Sim-speed → movement factor anchors (rate, factor), log-interpolated. */
   moveFactorAnchors: [
     [1, 1],
-    [30, 1.6],
+    [30, 1.25],
     [120, 3],
   ] as ReadonlyArray<readonly [number, number]>,
 
