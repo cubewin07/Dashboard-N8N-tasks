@@ -43,7 +43,8 @@ export type Action =
   | { k: 'drop'; item: Carry; at: string; errandId: string | null }
   | { k: 'wait'; seconds: number; pose?: PoseKey }
   | { k: 'emote'; kind: Emote; seconds: number; markAsked?: string }
-  | { k: 'face'; toward: Vec2 }
+  /** `host`: the colleague being visited, who turns and talks back. */
+  | { k: 'face'; toward: Vec2; host?: EmployeeId }
   | { k: 'hold'; pose: PoseKey }
   | { k: 'despawn' }
 

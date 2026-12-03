@@ -12,6 +12,7 @@ export type HeldPropKind =
   | 'cup'
   | 'mic'
   | 'paddle'
+  | 'bowl'
 
 export const HELD_PROP_MODELS: Readonly<Record<HeldPropKind, string>> = {
   document: 'models/props/held_document_01.glb',
@@ -23,6 +24,7 @@ export const HELD_PROP_MODELS: Readonly<Record<HeldPropKind, string>> = {
   cup: 'models/props/held_cup_01.glb',
   mic: 'models/props/held_mic_01.glb',
   paddle: 'models/props/held_paddle_01.glb',
+  bowl: 'models/props/held_bowl_01.glb',
 }
 
 export interface HeldPropDeps {
@@ -52,6 +54,46 @@ let defaultLoader: GLTFLoader | null = null
 
 const tmpInvParent = new THREE.Matrix4()
 const tmpLocalMat = new THREE.Matrix4()
+const tmpEuler = new THREE.Euler()
+const tmpQuat = new THREE.Quaternion()
+
+const DEG = Math.PI / 180
+
+/** A held prop's rotation in the body frame (degrees): `pitch` tilts the top forward, `yaw` turns it. */
+export interface HeldPropOrient {
+  pitch: number
+  yaw: number
+}
+
+/**
+ * How each prop is held, in the body frame, not the hand bone's: the hand
+ * bones' axes point every which way across the clips (a cup measured 84-103°
+ * off vertical in `drink`, the phone's screen faced away in `sit_phone`).
+ * `use` while doing the thing (seated clips, drinking, singing), `carry` while
+ * walking or standing about. Screens and pages tilt their -Z face toward the eyes.
+ */
+const HELD_PROP_ORIENT: Readonly<Record<HeldPropKind, { use: HeldPropOrient; carry: HeldPropOrient }>> = {
+  document: { use: { pitch: 50, yaw: 0 }, carry: { pitch: 0, yaw: 90 } },
+  phone: { use: { pitch: 55, yaw: 0 }, carry: { pitch: 0, yaw: 90 } },
+  tablet: { use: { pitch: 40, yaw: 0 }, carry: { pitch: 0, yaw: 90 } },
+  laptop: { use: { pitch: 0, yaw: 90 }, carry: { pitch: 0, yaw: 90 } },
+  box: { use: { pitch: 0, yaw: 0 }, carry: { pitch: 0, yaw: 0 } },
+  camera: { use: { pitch: 0, yaw: 0 }, carry: { pitch: 0, yaw: 0 } },
+  cup: { use: { pitch: 0, yaw: 0 }, carry: { pitch: 0, yaw: 0 } },
+  // Built along +Z (see gen_held_props.py): a -90° pitch stands it upright.
+  bowl: { use: { pitch: -90, yaw: 0 }, carry: { pitch: -90, yaw: 0 } },
+  mic: { use: { pitch: -25, yaw: 0 }, carry: { pitch: 0, yaw: 0 } },
+  paddle: { use: { pitch: 0, yaw: 0 }, carry: { pitch: 0, yaw: 0 } },
+}
+
+const CARRY_CLIPS = new Set<string>(['walk', 'carry_walk', 'idle', 'think', 'elevator_wait', 'listen', 'stand_talk_a', 'stand_talk_b', 'wave'])
+
+/** The body-frame orientation for `kind` in `clip`, or null for an unknown kind. */
+export function heldPropOrientation(kind: string | null, clip: string): HeldPropOrient | null {
+  if (!kind || !isHeldPropKind(kind)) return null
+  const o = HELD_PROP_ORIENT[kind]
+  return CARRY_CLIPS.has(clip) ? o.carry : o.use
+}
 
 function getDefaultLoader(): GLTFLoader {
   if (!defaultLoader) {
@@ -74,9 +116,9 @@ export function isHeldPropKind(kind: string): kind is HeldPropKind {
 
 /**
  * Determine which held prop (if any) should be attached to `Attach_HandR`.
- * Hides `laptop`, `document`, and `phone` when seated at a desk-surface clip
- * (`sit_type`, `sit_read`, `sit_phone`, `sleep_desk`, `sit_work`, `nap_desk`, `review`)
- * so the carried item does not clip through the desk.
+ * Reading shows the paper and a call shows the phone, whatever was carried in.
+ * Otherwise `laptop`, `document` and `phone` are hidden at the other desk clips
+ * (typing, napping) so the carried item does not clip through the desk.
  */
 export function resolveHeldProp(
   poseOrClip: string,
@@ -87,6 +129,11 @@ export function resolveHeldProp(
   if (poseOrClip === 'karaoke') return 'mic'
   if (poseOrClip === 'coffee' || poseOrClip === 'coffee_drink' || poseOrClip === 'drink') return 'cup'
   if (poseOrClip === 'tea') return seated ? null : 'cup'
+  // Eating: the bowl is in the left hand and the right hand goes to the mouth empty.
+  if (poseOrClip === 'sit_eat' || poseOrClip === 'eat') return null
+  // The seated clips that are about a thing in the hand show that thing.
+  if (seated && poseOrClip === 'sit_read') return 'document'
+  if (seated && poseOrClip === 'sit_phone') return 'phone'
 
   if (!carrying) return null
   if (SLEEP_CLIPS.has(poseOrClip)) return null
@@ -94,6 +141,14 @@ export function resolveHeldProp(
     return null
   }
   return isHeldPropKind(carrying) ? carrying : null
+}
+
+/**
+ * The prop in the LEFT hand (`Attach_HandL`), if any: only the lunch bowl.
+ * One left-hand prop at most keeps it to one extra draw call per person.
+ */
+export function resolveOffHandProp(poseOrClip: string, seated: boolean): HeldPropKind | null {
+  return seated && (poseOrClip === 'sit_eat' || poseOrClip === 'eat') ? 'bowl' : null
 }
 
 /** Load and cache a held-prop GLB scene by kind. */
@@ -168,13 +223,16 @@ function hasUnmanagedChild(propRoot: THREE.Object3D): boolean {
 
 /**
  * Sync `propRoot` to follow `boneHandR`'s world transform and show the mesh for `kind`.
- * Returns `true` when `propRoot` is visible.
+ * With `orient`, only the grip position (and scale) follows the hand; the
+ * rotation is `orient` in the parent's frame (the character wrapper, which
+ * carries the body's yaw). Returns `true` when `propRoot` is visible.
  */
 export function syncHeldProp(
   propRoot: THREE.Object3D,
   kind: string | null,
   boneHandR: THREE.Object3D | null,
   deps?: HeldPropDeps,
+  orient?: HeldPropOrient | null,
 ): boolean {
   if (!kind || !boneHandR) {
     propRoot.visible = false
@@ -190,6 +248,10 @@ export function syncHeldProp(
     tmpLocalMat.decompose(propRoot.position, propRoot.quaternion, propRoot.scale)
   } else {
     boneHandR.matrixWorld.decompose(propRoot.position, propRoot.quaternion, propRoot.scale)
+  }
+  if (orient) {
+    tmpEuler.set(orient.pitch * DEG, orient.yaw * DEG, 0, 'YXZ')
+    propRoot.quaternion.copy(tmpQuat.setFromEuler(tmpEuler))
   }
   propRoot.updateMatrixWorld(true)
 

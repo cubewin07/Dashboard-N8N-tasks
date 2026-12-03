@@ -191,8 +191,41 @@ describe('animLibrary', () => {
     expect(loadAsync).toHaveBeenCalledWith('/assets/anim/library.glb')
     expect(fetchFn).toHaveBeenCalledTimes(1)
     expect(fetchFn).toHaveBeenCalledWith('/assets/anim/library.json')
-    expect(a.clips.size).toBe(21)
+    expect(a.clips.size).toBe(29)
     expect(a.clips.has('walk')).toBe(true)
     expect(a.clips.has('sit_type')).toBe(true)
+  })
+})
+
+describe('seated people never play standing clips (2026-12-03)', () => {
+  it('talking, listening, greeting and reactions have seated versions', () => {
+    expect(resolveActionClip('talk', { seated: true }).clip).toBe('sit_talk')
+    expect(resolveActionClip('listen', { seated: true }).clip).toBe('sit_listen')
+    expect(resolveActionClip('greet', { seated: true }).clip).toBe('sit_talk')
+    expect(resolveActionClip('stuck', { seated: true }).clip).toBe('sit_frustrated')
+    expect(resolveActionClip('eat', { seated: true }).clip).toBe('sit_eat')
+    expect(resolveActionClip('lean_back', { seated: true }).clip).toBe('sit_lean_back')
+    const stretch = resolveActionClip('stretch', { seated: true })
+    expect(stretch.clip).toBe('sit_stretch')
+    expect(stretch.loop).toBe(false)
+    const pleased = resolveActionClip('done', { seated: true })
+    expect(pleased.clip).toBe('sit_pleased')
+    expect(pleased.loop).toBe(false)
+    expect(pleased.oneShotPrev).toBe(true)
+    expect(pleased.eyes).toBe('happy')
+  })
+
+  it('people waiting on a bench mostly check their phone, couriers hold the paper', () => {
+    const clips = [0, 1, 2, 3, 4, 5].map((seed) => resolveActionClip('wait_seat', { seated: true, personSeed: seed }).clip)
+    expect(clips.filter((c) => c === 'sit_phone').length).toBe(4)
+    expect(clips.filter((c) => c === 'sit_idle').length).toBe(2)
+    expect(resolveActionClip('wait_seat', { seated: true, personSeed: 1, carrying: 'document' }).clip).toBe('sit_idle')
+  })
+
+  it('standing people keep the standing clips', () => {
+    expect(resolveActionClip('listen').clip).toBe('listen')
+    expect(resolveActionClip('done').clip).toBe('celebrate')
+    expect(resolveActionClip('stuck').clip).toBe('frustrated')
+    expect(['stand_talk_a', 'stand_talk_b']).toContain(resolveActionClip('talk').clip)
   })
 })

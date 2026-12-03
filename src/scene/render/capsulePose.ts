@@ -170,9 +170,18 @@ export function capsulePose(
       break
     case 'coffee':
     case 'tea':
+    case 'eat':
       // A sip every few seconds.
       out.nod = -burst(tp, 4.6, 1.1) * 26 * DEG * motion
       out.roll = Math.sin(tp * 0.6) * 2 * DEG * motion
+      break
+    case 'lean_back':
+      out.pitch = -10 * DEG
+      out.nod = -6 * DEG
+      break
+    case 'stretch':
+      out.pitch = -6 * DEG
+      out.lift += burst(tp, 6, 2.2) * 0.02 * motion
       break
     case 'sofa':
       out.pitch = -14 * DEG

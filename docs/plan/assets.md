@@ -213,7 +213,7 @@ Source preference: **K** Kenney, **Q** Quaternius, **KK** KayKit, **PP** Poly Pi
 | Decor | `plant_monstera_01`, `plant_snake_01`, `plant_ficus_01`, `plant_bamboo_01`, `plant_desk_01`, `plant_hanging_01`, `clock_wall_01` (hands as separate nodes), `aquarium_01`, `fan_ceiling_01` (blades node), `light_ceiling_01` (`_lamp`), `painting_01/02`, `calendar_wall_01`, `bin_01` | K, Q, PP, G | – |
 | Animals | `cat_01` (static poses: sit, loaf, walk-cycle via 2 blend shapes or 4-frame swap) | PP (CC0), Q, G | – |
 | Paper | `paper_sheet_01`, `paper_stack_01` (instancing unit), `folder_01`, `tray_inout_01` | G | – |
-| Held props | `held_document_01`, `held_phone_01`, `held_tablet_01`, `held_laptop_01`, `held_box_01`, `held_camera_01`, `held_cup_01`, `held_mic_01`, `held_paddle_01` | G, K | `_hand_r` |
+| Held props | `held_document_01`, `held_phone_01`, `held_tablet_01`, `held_laptop_01`, `held_box_01`, `held_camera_01`, `held_cup_01`, `held_mic_01`, `held_paddle_01`, `held_bowl_01` (left hand, `Attach_HandL`; built along +Z) | G, K | `_hand_r` |
 | Street context | `ground_plaza_01`, `tree_street_01`, `lamp_street_01`, `bench_street_01`, `scooter_01` (parked xe máy), `sign_building_01` | K, G | – |
 
 ≈ 95 files. Target ≤ 8 MB.

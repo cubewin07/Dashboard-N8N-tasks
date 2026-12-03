@@ -13,10 +13,30 @@ export const TUNING = {
   /** Steering speed for short unplanned moves (queue shuffles, boarding). */
   shuffleSpeed: 1.6,
   turnRate: 9,
+  /** m/s²: a walker eases in and out instead of starting at full speed. */
+  walkAccel: 3.2,
+  /** People walk at their own pace: cruise speed × 1 ± this. */
+  gaitSpread: 0.09,
+  /** Never crawl slower than this on the last stretch (m/s). */
+  walkCreep: 0.45,
+  /** Heading error (rad) past which a walker turns almost on the spot first. */
+  turnInPlace: 1.9,
 
   sitSeconds: 0.4,
+  /** Seconds to lower into a seat or rise out of it (the clip blend matches). */
+  sitDownSeconds: 0.55,
+  /** A seat is sat on from this far in front of it (m): step in, turn, lower back. */
+  seatFrontMetres: 0.3,
+  /** Turning on the spot to put the back to the seat (rad/s). */
+  seatTurnRate: 5,
+  /** Heading error (rad) under which the body starts to lower. */
+  seatTurnSlack: 0.3,
+  /** Fastest a body slides between standing spot and seat (m/s). */
+  sitGlideSpeed: 0.9,
   fadeSeconds: 0.3,
-  dropWaitSeconds: 1,
+  /** How far people walk into the stairwell while fading out (and out of it while fading in), m. */
+  stairsStepMetres: 0.45,
+  dropWaitSeconds: 2.8,
   askChatSeconds: 3,
   askWaveSeconds: 1.2,
   pickSeconds: 0.35,
@@ -24,20 +44,36 @@ export const TUNING = {
   /** Sim-speed → movement factor anchors (rate, factor), log-interpolated. */
   moveFactorAnchors: [
     [1, 1],
-    [30, 1.6],
+    [30, 1.25],
     [120, 3],
   ] as ReadonlyArray<readonly [number, number]>,
 
   catchUp: {
     /** ≥ this many queued errands → fast-forward. */
     mildBacklog: 2,
-    mildFactor: 3,
+    mildFactor: 1.5,
     /** ≥ this many, or the oldest older than `staleSimMinutes` → heavy rule. */
     heavyBacklog: 4,
-    heavyFactor: 6,
+    heavyFactor: 2.4,
     staleSimMinutes: 20,
     /** Hard ceiling (R: backlog never > 6). */
     maxBacklog: 6,
+  },
+
+  /** Face-to-face visits and reactions: two people, not one talking to a chair. */
+  social: {
+    /** Seconds each side speaks before the other takes over. */
+    turnSeconds: 2.2,
+    /** An asker who set off stays at least this long, even if answered on the way. */
+    minChatSeconds: 3.5,
+    /** How far a seated host swivels from the desk towards a visitor (rad). */
+    maxSwivel: 1.15,
+    reachMetres: 2.6,
+    reactionSeconds: 4,
+    /** A reaction nobody could show (away from the desk) is forgotten. */
+    reactionExpirySeconds: 30,
+    /** Nobody leaps up the instant work arrives during a break. */
+    maxNoticeSeconds: 1.4,
   },
 
   idle: {

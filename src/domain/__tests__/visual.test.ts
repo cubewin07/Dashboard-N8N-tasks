@@ -36,7 +36,7 @@ describe('idle-behaviours.json', () => {
   it('parses with the seed options of §3.3', () => {
     const idle = IdleBehavioursSchema.parse(idleJson)
     const keys = idle.options.map((o) => o.key)
-    for (const k of ['stay_at_desk', 'chat_pair', 'coffee', 'tea_table', 'pingpong', 'karaoke', 'lunch_nap', 'night_rest']) {
+    for (const k of ['stay_at_desk', 'chat_pair', 'coffee', 'tea_table', 'pingpong', 'karaoke', 'lunch_eat', 'lunch_nap', 'night_rest']) {
       expect(keys).toContain(k)
     }
   })

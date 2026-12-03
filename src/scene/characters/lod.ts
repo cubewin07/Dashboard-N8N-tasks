@@ -15,6 +15,8 @@ export interface CharacterLodInput {
   followed?: boolean
   /** Selected in the UI (always 30 Hz when visible). */
   selected?: boolean
+  /** Walking: legs at 5 Hz visibly stutter against smooth movement, so never below 15 Hz. */
+  moving?: boolean
 }
 
 export interface LodSlotState {
@@ -49,13 +51,13 @@ export function characterMixerRate(opts: CharacterLodInput): CharacterMixerRate 
   if (opts.opacity !== undefined && opts.opacity <= HIDDEN_OPACITY) return 0
 
   if (opts.followed || opts.selected) return 30
-  if (!Number.isFinite(opts.distance)) return 5
+  if (!Number.isFinite(opts.distance)) return opts.moving ? 15 : 5
 
   if (opts.distance <= NEAR_DISTANCE_MAX) {
     return opts.onFocusedFloor === false ? 15 : 30
   }
   if (opts.distance <= MID_DISTANCE_MAX) return 15
-  return 5
+  return opts.moving ? 15 : 5
 }
 
 function normalizePhase(phase01: number): number {

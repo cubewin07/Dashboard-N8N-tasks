@@ -1,6 +1,7 @@
 import type { BuildingConfig, Slot } from '@/domain/config'
 import type { OfficeEvent } from '@/domain/events'
 import type { DepartmentId, EmployeeId } from '@/domain/primitives'
+import { pileFor } from '@/domain/selectors'
 import type { OfficeState, PersonRuntime, Question } from '@/domain/work'
 import type { BuildingLayout, FloorLayout } from '@/scene/layout'
 import { ElevatorSystem, type CarState } from '@/scene/nav/elevator'
@@ -42,6 +43,7 @@ import { isSeatedPose, type PoseKey } from './poses'
 import { hashString, makeRng, type Rng } from './rng'
 import { allocateSeats, benchOf, linePoint, nearestFree, type SeatPlace } from './seating'
 import { SlotLedger } from './slots'
+import { angleBetween, canBeInterrupted, conversationPose, swivelTowards } from './social'
 import { deskStationOf, headingTo } from './stations'
 import { TUNING } from './tuning'
 import type { Action, Errand, PersonSim, Station, WaitingSpot } from './types'
@@ -108,6 +110,9 @@ interface Agent {
   started: boolean
   /** Scratch for the running action. */
   path: Vec2[] | null
+  /** Sitting down / getting up: which step (0, 1, 2) and when it began (action seconds). */
+  phase: number
+  phaseAt: number
   pathIndex: number
   fromX: number
   fromZ: number
@@ -135,6 +140,16 @@ interface Agent {
   idlePhase: string | null
   /** `idleKey` the current plan was made for: a partner invited this tick still has the old plan. */
   planIdleKey: string | null
+  /** The colleague this person is visiting face to face right now. */
+  visiting: EmployeeId | null
+  /** Visual seconds of conversation still owed before an asker may turn back. */
+  chatLeft: number
+  /** Current walking speed (m/s), so a walk eases in and out. */
+  speed: number
+  /** This person's own walking pace (× the cruise speed): nobody walks in lockstep. */
+  gait: number
+  /** How to take a verdict on their work, once they are at the desk to show it. */
+  reaction: { pose: PoseKey; left: number; expiresAt: number } | null
 }
 
 const TWO_PI = Math.PI * 2
@@ -156,6 +171,28 @@ interface Waiting {
   floorIndex: number
   nearEmployeeId: EmployeeId
   place: SeatPlace
+}
+
+/** A personal pace in [1 - spread, 1 + spread], stable per person. */
+export function gaitOf(id: string): number {
+  const spread = TUNING.gaitSpread
+  return 1 - spread + ((hashString(`gait:${id}`) % 1000) / 999) * 2 * spread
+}
+
+/** Unit vector from the stairs landing into the stairwell (or along `fallback` heading). */
+function stairsInward(floor: FloorLayout, fallback: number): Vec2 {
+  const slot = floor.stairsEntrySlot
+  const landing = stairsPoint(floor)
+  const dx = slot.x - landing.x
+  const dz = slot.z - landing.z
+  const len = Math.hypot(dx, dz)
+  return len > 0.05 ? { x: dx / len, z: dz / len } : { x: Math.sin(fallback), z: Math.cos(fallback) }
+}
+
+/** Where a person stands before lowering into a seat: a step out in the direction they will face. */
+function frontOfSeat(station: Station): Vec2 {
+  const d = TUNING.seatFrontMetres
+  return { x: station.seat.x + Math.sin(station.heading) * d, z: station.seat.z + Math.cos(station.heading) * d }
 }
 
 function turnToward(current: number, target: number, maxStep: number): number {
@@ -415,6 +452,9 @@ export class Director {
       this.fade(agent, dt)
     }
     this.separate(dt)
+    this.awaitPapers()
+    this.react(dt)
+    this.converse(dt)
 
     let anyGone = false
     for (const agent of this.order) {
@@ -534,6 +574,7 @@ export class Director {
       sim,
       memory: { ...emptyMemory(), errands: [] },
       rng,
+      gait: gaitOf(id),
       bx: desk.seat.x,
       bz: desk.seat.z,
       offX: 0,
@@ -547,6 +588,8 @@ export class Director {
       step: 0,
       t: 0,
       started: false,
+      phase: 0,
+      phaseAt: 0,
       path: null,
       pathIndex: 0,
       fromX: 0,
@@ -569,6 +612,10 @@ export class Director {
       partnerId: null,
       idlePhase: null,
       planIdleKey: null,
+      visiting: null,
+      chatLeft: 0,
+      speed: 0,
+      reaction: null,
     }
     if (arriving) {
       const door = entrancePoint(this.layout)
@@ -649,6 +696,23 @@ export class Director {
             ? event.actor.id
             : (previous?.assigneeId ?? null)
         this.addErrand(state, courier, next.assigneeId, event, next.id, next.taskId)
+        break
+      }
+      case 'review.decided': {
+        const review = state.reviews[event.payload.reviewId]
+        const task = review ? state.tasks[review.taskId] : undefined
+        const worker = task?.assigneeId ? this.agents.get(task.assigneeId) : undefined
+        if (!review || !task || !worker) break
+        const { decision } = event.payload
+        worker.reaction = {
+          pose: decision === 'approved' ? 'done' : 'stuck',
+          left: TUNING.social.reactionSeconds,
+          expiresAt: this.visualT + TUNING.social.reactionExpirySeconds,
+        }
+        // Work sent back goes back by hand, from the person who read it.
+        if (decision === 'changes_requested' && event.actor.kind === 'employee' && event.actor.id) {
+          this.addErrand(state, event.actor.id, worker.id, event, null, task.id)
+        }
         break
       }
       case 'task.assigned':
@@ -856,12 +920,29 @@ export class Director {
       return
     }
 
+    if (this.finishingVisit(agent, intent)) return
+
     if (this.isVertical(agent)) {
       // Mid-ride or in the stairwell: finish the vertical move, then re-plan.
       this.truncateAfterVertical(agent)
       return
     }
     this.replan(agent, intent, key)
+  }
+
+  /**
+   * Somebody who set off to ask or to get help finishes the visit even if the
+   * answer is already in: people do not spin round half way down the corridor.
+   * A paper to carry, or leaving the building, still comes first.
+   */
+  private finishingVisit(agent: Agent, next: Intent): boolean {
+    const kind = agent.intent.kind
+    if (kind !== 'GoAsk' && kind !== 'HelpAt') return false
+    if (next.kind !== 'WorkAtDesk' && next.kind !== 'GoToDesk') return false
+    if (agent.step >= agent.plan.length) return false
+    if (kind === 'HelpAt') return agent.chatLeft > 0
+    const asked = agent.plan.findIndex((a) => a.k === 'emote' && a.markAsked !== undefined)
+    return asked >= 0 && agent.step <= asked
   }
 
   private thinkIdleP04(agent: Agent, person: PersonRuntime): void {
@@ -1105,6 +1186,7 @@ export class Director {
     agent.path = null
     agent.teleporting = false
     agent.intentKey = ''
+    agent.visiting = null
     // An interrupted trip puts the paper back (the errand stays queued).
     agent.paper = false
     if (agent.sim.visible) agent.opacityTarget = 1
@@ -1127,6 +1209,12 @@ export class Director {
       waitingPlace: (id) => this.waitingPlace(id),
       jitterSeconds: leisure ? agent.rng() * TUNING.idle.startJitterSeconds : 0,
     }
+    // Called back from a break: it takes a moment to notice and get up.
+    ctx.noticeSeconds =
+      isLeisureIntent(agent.intent) && (intent.kind === 'GoToDesk' || intent.kind === 'ReturnToDesk')
+        ? agent.rng() * TUNING.social.maxNoticeSeconds
+        : 0
+    agent.chatLeft = intent.kind === 'HelpAt' ? TUNING.social.minChatSeconds : 0
     agent.intent = intent
     agent.intentKey = key
     agent.planIdleKey = agent.idleKey
@@ -1150,6 +1238,8 @@ export class Director {
     if (agent.sim.pose === 'walk' || agent.sim.pose === 'carry_walk') agent.sim.pose = 'stand'
     const fromX = agent.bx
     const fromZ = agent.bz
+    const current = agent.plan[agent.step]?.k
+    if (current !== 'walk') agent.speed = 0
     for (let guard = 0; guard < 8; guard += 1) {
       const action = agent.plan[agent.step]
       if (!action) return
@@ -1170,6 +1260,8 @@ export class Director {
 
   private run(agent: Agent, action: Action, dt: number): boolean {
     const sim = agent.sim
+    // Walking away ends the conversation.
+    if (action.k === 'walk' || action.k === 'sit' || action.k === 'stand') agent.visiting = null
     switch (action.k) {
       case 'walk':
         return this.runWalk(agent, action, dt)
@@ -1231,24 +1323,36 @@ export class Director {
       case 'stairs': {
         const fade = TUNING.fadeSeconds
         const travel = stairsTime(action.from, action.to) / agent.fast
+        const stepIn = TUNING.stairsStepMetres
         if (!agent.started) this.counters.stairsTrips += 1
         if (agent.t < fade) {
+          // Walk on into the stairwell while fading, never on the spot.
+          const into = stairsInward(this.layout.floors[action.from]!, sim.heading)
+          if (!agent.started) sim.heading = Math.atan2(into.x, into.z)
+          const step = (stepIn / fade) * dt
+          agent.bx += into.x * step
+          agent.bz += into.z * step
+          sim.speed01 = 1
+          sim.pose = this.walkPose(agent)
           agent.opacityTarget = 0
-          sim.pose = 'walk'
           return false
         }
         if (agent.t < fade + travel) {
           sim.visible = false
           return false
         }
+        const floor = this.layout.floors[action.to]!
+        const landing = stairsPoint(floor)
+        const into = stairsInward(floor, -Math.PI / 2)
         if (!sim.visible) {
-          const floor = this.layout.floors[action.to]!
-          this.place(agent, action.to, stairsPoint(floor))
-          sim.heading = -Math.PI / 2
+          // Come out of the stairwell walking, from a step inside it.
+          this.place(agent, action.to, { x: landing.x + into.x * stepIn, z: landing.z + into.z * stepIn })
+          sim.heading = Math.atan2(-into.x, -into.z)
           sim.visible = true
           sim.opacity = 0
           agent.opacityTarget = 1
         }
+        if (this.steer(agent, landing, (stepIn / fade) * 1.2, dt)) sim.pose = this.walkPose(agent)
         return agent.t >= fade * 2 + travel
       }
 
@@ -1258,8 +1362,11 @@ export class Director {
           agent.fromX = agent.bx
           agent.fromZ = agent.bz
           agent.station = station
+          agent.phase = 0
+          agent.phaseAt = 0
         }
-        const k = Math.min(1, (agent.t + dt) / TUNING.sitSeconds)
+        if (isSeatedPose(station.pose)) return this.sitDown(agent, station, dt)
+        const k = Math.min(1, (agent.t + dt) / this.glideSeconds(agent, station.seat))
         const e = k * k * (3 - 2 * k)
         agent.bx = agent.fromX + (station.seat.x - agent.fromX) * e
         agent.bz = agent.fromZ + (station.seat.z - agent.fromZ) * e
@@ -1279,6 +1386,7 @@ export class Director {
       case 'stand': {
         const station = agent.station
         if (!station) return true
+        if (isSeatedPose(station.pose)) return this.getUp(agent, station, dt)
         if (!agent.started) {
           agent.fromX = agent.bx
           agent.fromZ = agent.bz
@@ -1289,7 +1397,7 @@ export class Director {
             if (!isLeisureIntent(agent.intent)) agent.memory.awayOnWork = true
           }
         }
-        const k = Math.min(1, (agent.t + dt) / TUNING.sitSeconds)
+        const k = Math.min(1, (agent.t + dt) / this.glideSeconds(agent, station.approach))
         const e = k * k * (3 - 2 * k)
         agent.bx = agent.fromX + (station.approach.x - agent.fromX) * e
         agent.bz = agent.fromZ + (station.approach.z - agent.fromZ) * e
@@ -1301,7 +1409,7 @@ export class Director {
       case 'pick':
         agent.paper = true
         sim.carrying = action.item
-        return agent.fast > 1 || agent.t >= TUNING.pickSeconds
+        return agent.t * agent.fast >= TUNING.pickSeconds
 
       case 'drop': {
         agent.paper = false
@@ -1325,11 +1433,12 @@ export class Director {
 
       case 'wait':
         if (action.pose) sim.pose = action.pose
-        return agent.fast > 1 || agent.t >= action.seconds
+        // In a hurry people still stop, just not for as long.
+        return agent.t * agent.fast >= action.seconds
 
       case 'emote': {
         sim.pose = action.kind === 'talk' ? 'talk' : action.kind === 'wave' ? 'greet' : 'stuck'
-        if (agent.fast <= 1 && agent.t < action.seconds) return false
+        if (agent.t * agent.fast < action.seconds) return false
         if (action.markAsked) agent.memory.askedQuestionId = action.markAsked
         sim.pose = 'stand'
         return true
@@ -1337,6 +1446,7 @@ export class Director {
 
       case 'face':
         sim.heading = headingTo({ x: agent.bx, z: agent.bz }, action.toward, sim.heading)
+        agent.visiting = action.host ?? null
         return true
 
       case 'hold':
@@ -1362,10 +1472,100 @@ export class Director {
     }
   }
 
+  /**
+   * Sitting down or getting up takes longer the further the seat is from where
+   * one stands (a bench seat behind a table), so nobody glides onto it.
+   */
+  /**
+   * Sitting down the way people do: step in front of the seat, turn the back
+   * to it, then lower into it (the seated clip blends in over the same time).
+   */
+  private sitDown(agent: Agent, station: Station, dt: number): boolean {
+    const sim = agent.sim
+    if (agent.phase === 0) {
+      const front = frontOfSeat(station)
+      if (this.steer(agent, front, TUNING.sitGlideSpeed * agent.fast, dt)) {
+        sim.pose = this.walkPose(agent)
+        return false
+      }
+      agent.phase = 1
+    }
+    if (agent.phase === 1) {
+      if (Math.abs(angleBetween(sim.heading, station.heading)) > TUNING.seatTurnSlack) {
+        sim.heading = turnToward(sim.heading, station.heading, TUNING.seatTurnRate * agent.fast * dt)
+        sim.pose = 'stand'
+        return false
+      }
+      agent.phase = 2
+      agent.phaseAt = agent.t
+      agent.fromX = agent.bx
+      agent.fromZ = agent.bz
+    }
+    sim.pose = station.pose
+    sim.seated = true
+    const k = Math.min(1, ((agent.t - agent.phaseAt + dt) * agent.fast) / TUNING.sitDownSeconds)
+    const e = k * k * (3 - 2 * k)
+    agent.bx = agent.fromX + (station.seat.x - agent.fromX) * e
+    agent.bz = agent.fromZ + (station.seat.z - agent.fromZ) * e
+    sim.heading = turnToward(sim.heading, station.heading, TUNING.seatTurnRate * agent.fast * dt)
+    if (k < 1) return false
+    sim.heading = station.heading
+    if (station.isDesk) {
+      agent.memory.atDesk = true
+      agent.memory.awayOnWork = false
+      agent.memory.arriving = false
+    }
+    return true
+  }
+
+  /** Getting up: rise on the spot (the standing clip blends in), then step off to the approach. */
+  private getUp(agent: Agent, station: Station, dt: number): boolean {
+    const sim = agent.sim
+    if (!agent.started) {
+      agent.phase = 0
+      agent.phaseAt = 0
+      sim.pose = 'stand'
+      sim.seated = false
+      if (station.isDesk) {
+        agent.memory.atDesk = false
+        if (!isLeisureIntent(agent.intent)) agent.memory.awayOnWork = true
+      }
+    }
+    if (agent.phase === 0) {
+      sim.pose = 'stand'
+      if ((agent.t + dt) * agent.fast < TUNING.sitDownSeconds) return false
+      agent.phase = 1
+    }
+    if (this.steer(agent, station.approach, TUNING.sitGlideSpeed * agent.fast, dt)) {
+      sim.pose = this.walkPose(agent)
+      return false
+    }
+    agent.station = null
+    return true
+  }
+
+  private glideSeconds(agent: Agent, to: Vec2): number {
+    const dist = Math.hypot(to.x - agent.fromX, to.z - agent.fromZ)
+    return Math.max(TUNING.sitSeconds, dist / TUNING.sitGlideSpeed)
+  }
+
   /** P05-T04/T06: what is in the hand. The courier's paper wins; otherwise the desk work decides. */
   private dress(agent: Agent): void {
-    agent.sim.idleKey = agent.idleKey
+    // A break interrupted by an errand is not shown as the break.
+    agent.sim.idleKey = isLeisureIntent(agent.intent) ? agent.idleKey : null
     agent.sim.emote = this.emoteOf(agent)
+    // In a chat the one without the bubble listens instead of gesturing too.
+    const step = agent.plan[agent.step]
+    if (
+      step?.k === 'hold' &&
+      step.pose === 'talk' &&
+      agent.partnerId !== null &&
+      !this.reducedMotion &&
+      agent.sim.emote === null &&
+      this.hasCompany(agent)
+    ) {
+      agent.sim.pose = 'listen'
+    }
     if (agent.paper) return
     const runtime = this.state?.people[agent.id]
     agent.sim.carrying = heldItemFor(
@@ -1462,7 +1662,7 @@ export class Director {
     }
 
     const path = agent.path!
-    let budget = TUNING.walkSpeed * agent.fast * dt
+    let budget = this.pace(agent, path, dt) * dt
     while (budget > 0 && agent.pathIndex < path.length) {
       const target = path[agent.pathIndex]!
       const dx = target.x - agent.bx
@@ -1486,8 +1686,32 @@ export class Director {
       return true
     }
     sim.pose = this.walkPose(agent)
-    sim.speed01 = Math.min(1, agent.fast)
+    sim.speed01 = Math.max(0.05, Math.min(1, agent.speed / TUNING.walkSpeed))
     return false
+  }
+
+  /**
+   * The walking speed for this tick: speeds up from a standstill, slows into
+   * the destination and into sharp turns.
+   */
+  private pace(agent: Agent, path: readonly Vec2[], dt: number): number {
+    const cruise = TUNING.walkSpeed * agent.fast * agent.gait
+    const accel = TUNING.walkAccel * agent.fast
+    let target = cruise
+    const next = path[agent.pathIndex]
+    if (next) {
+      const dx = next.x - agent.bx
+      const dz = next.z - agent.bz
+      const dist = Math.hypot(dx, dz)
+      if (dist > 0.05 && Math.abs(angleBetween(agent.sim.heading, Math.atan2(dx, dz))) > TUNING.turnInPlace) {
+        target = TUNING.walkCreep
+      }
+      if (agent.pathIndex === path.length - 1) {
+        target = Math.min(target, Math.max(TUNING.walkCreep, Math.sqrt(2 * accel * dist)))
+      }
+    }
+    agent.speed = target < agent.speed ? target : Math.min(target, agent.speed + accel * dt)
+    return agent.speed
   }
 
   /** Straight-line move for short hops in open space (queue, car). Returns true while still moving. */
@@ -1539,6 +1763,116 @@ export class Director {
     const step = dt / TUNING.fadeSeconds
     if (sim.opacity < agent.opacityTarget) sim.opacity = Math.min(agent.opacityTarget, sim.opacity + step)
     else if (sim.opacity > agent.opacityTarget) sim.opacity = Math.max(agent.opacityTarget, sim.opacity - step)
+  }
+
+  // ───────────────────────────── people and each other ─────────────────────────────
+
+  /**
+   * Work and review papers still on their way: nobody types up or reads
+   * something that has not reached the desk yet.
+   */
+  private awaitPapers(): void {
+    const state = this.state!
+    const inbound = new Set<string>()
+    for (const agent of this.order) {
+      for (const e of agent.memory.errands) if (e.taskId) inbound.add(`${e.toEmployeeId}:${e.taskId}`)
+    }
+    if (inbound.size === 0 && this.inTransitByApprover.size === 0) return
+    for (const agent of this.order) {
+      const kind = agent.intent.kind
+      if (!this.settledAtDesk(agent)) continue
+      if (kind === 'WorkAtDesk' && agent.sim.pose === 'sit_work') {
+        const taskId = state.people[agent.id]?.taskId
+        if (!taskId || !inbound.has(`${agent.id}:${taskId}`)) continue
+      } else if (kind === 'ReviewAtDesk') {
+        const coming = this.inTransit(agent.id)
+        if (coming === 0) continue
+        if (pileFor(state, agent.id).length > coming) continue
+      } else {
+        continue
+      }
+      agent.sim.pose = agent.sim.seated ? 'wait_seat' : 'stand'
+      agent.sim.carrying = null
+    }
+  }
+
+  /** Sitting (or standing) at the own workspace with nothing left to walk to. */
+  private settledAtDesk(agent: Agent): boolean {
+    const step = agent.plan[agent.step]
+    return (
+      agent.station !== null &&
+      agent.station.isDesk &&
+      agent.sim.speed01 === 0 &&
+      agent.sim.visible &&
+      agent.sim.floorIndex === agent.desk.floorIndex &&
+      (step === undefined || step.k === 'hold')
+    )
+  }
+
+  /** A verdict lands: pleased or put out for a few seconds, at the desk. */
+  private react(dt: number): void {
+    for (const agent of this.order) {
+      const reaction = agent.reaction
+      if (!reaction) continue
+      if (this.visualT > reaction.expiresAt || reaction.left <= 0) {
+        agent.reaction = null
+        continue
+      }
+      if (!this.settledAtDesk(agent) || !canBeInterrupted(agent.sim.pose)) continue
+      agent.sim.pose = reaction.pose
+      reaction.left -= dt
+    }
+  }
+
+  /**
+   * Visits are two-sided. A host at their desk swivels to the visitor and the
+   * two take turns speaking and listening; afterwards the host turns back.
+   */
+  private converse(dt: number): void {
+    const { maxSwivel, reachMetres, turnSeconds } = TUNING.social
+    const hosting = new Set<Agent>()
+    for (const visitor of this.order) {
+      if (!visitor.visiting || visitor.sim.speed01 > 0 || !visitor.sim.visible) continue
+      const step = visitor.plan[visitor.step]
+      // The greeting wave plays out on its own.
+      if (!step || (step.k === 'emote' && step.kind !== 'talk')) continue
+      visitor.chatLeft -= dt
+      const host = this.agents.get(visitor.visiting)
+      const present =
+        host !== undefined &&
+        !hosting.has(host) &&
+        host.visiting === null &&
+        host.planIdleKey === host.idleKey &&
+        this.settledAtDesk(host) &&
+        canBeInterrupted(host.sim.pose) &&
+        host.sim.floorIndex === visitor.sim.floorIndex &&
+        Math.hypot(host.bx - visitor.bx, host.bz - visitor.bz) <= reachMetres
+      if (!present) {
+        // Nobody to talk to: leave it on the desk and wait quietly.
+        if (step.k !== 'emote') visitor.sim.pose = 'stand'
+        continue
+      }
+      hosting.add(host)
+      const speaking = talkTurn(this.visualT, visitor.id, host.id, turnSeconds)
+      visitor.sim.pose = conversationPose(speaking)
+      host.sim.pose = conversationPose(!speaking)
+      visitor.sim.emote = speaking || this.reducedMotion ? 'talk' : null
+      host.sim.emote = !speaking || this.reducedMotion ? 'talk' : null
+      const towards = headingTo({ x: host.bx, z: host.bz }, { x: visitor.bx, z: visitor.bz }, host.sim.heading)
+      host.sim.heading = turnToward(
+        host.sim.heading,
+        swivelTowards(host.station!.heading, towards, maxSwivel),
+        TUNING.turnRate * 0.6 * dt,
+      )
+    }
+    // Back to the screen.
+    for (const agent of this.order) {
+      if (hosting.has(agent) || !this.settledAtDesk(agent)) continue
+      const heading = agent.station!.heading
+      if (agent.sim.heading !== heading) {
+        agent.sim.heading = turnToward(agent.sim.heading, heading, TUNING.turnRate * 0.6 * dt)
+      }
+    }
   }
 
   // ───────────────────────────── light separation ─────────────────────────────
