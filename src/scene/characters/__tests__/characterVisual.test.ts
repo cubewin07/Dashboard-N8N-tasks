@@ -418,6 +418,23 @@ describe('CharacterVisual / CharacterPeople (P07b-T09, T13)', () => {
     system.dispose()
   })
 
+  it('people in a conversation turn their heads towards each other', async () => {
+    const system = new CharacterPeople(makeTestDeps())
+    // Side by side, both facing +Z: each has to look sideways at the other.
+    const a = makeInput('emp_look_a', { pose: 'talk', x: 0 })
+    const b = makeInput('emp_look_b', { pose: 'listen', x: 1 })
+    const far = makeInput('emp_look_far', { pose: 'talk', x: 9 })
+    system.sync([a, b, far], 3, 1 / 60)
+    await flushPromises()
+    for (let f = 0; f < 90; f += 1) system.sync([a, b, far], 3, 1 / 60)
+    const head = (id: string) =>
+      (system as unknown as { slots: Map<string, { headYaw: number }> }).slots.get(id)!.headYaw
+    expect(head('emp_look_a')).toBeGreaterThan(0.5)
+    expect(head('emp_look_b')).toBeLessThan(-0.5)
+    expect(head('emp_look_far')).toBe(0)
+    system.dispose()
+  })
+
   it('T09/R3/R8: applies seated seatYOffset, camera frustum culling, and hidden floor 0 Hz LOD', async () => {
     const system = new CharacterPeople(makeTestDeps())
     const empId = 'emp_seated' as EmployeeId

@@ -110,6 +110,10 @@ interface CharacterSlot {
   yawReady: boolean
   /** Measured ground speed (m/s, smoothed): the stride follows the feet, not a clock. */
   groundSpeed: number
+  /** Extra head turn (rad, smoothed) towards the person this one is talking to. */
+  headYaw: number
+  headBone: THREE.Bone | null
+  headFor: AssembledCharacter | null
   /** False until the mixer has written a pose at least once (bind pose otherwise). */
   posed: boolean
   blink: BlinkState
@@ -141,6 +145,14 @@ const TELEPORT_MPS = 7
 /** Stride cadence limits (× the authored walk): never a moonwalk, never a sprint. */
 const MIN_WALK_MPS = 0.35
 const MAX_WALK_RATE = 2.3
+/** People in these poses look at whoever is closest within reach. */
+const LOOK_POSES: ReadonlySet<string> = new Set(['talk', 'listen', 'greet', 'wait_stand', 'stand'])
+const LOOK_REACH = 2.4
+/** A neck turns about this far before the shoulders would have to follow. */
+const MAX_HEAD_YAW = 1.0
+const TMP_QUAT = new THREE.Quaternion()
+const TMP_QUAT_B = new THREE.Quaternion()
+const TMP_AXIS = new THREE.Vector3()
 const PICK_RADIUS = 0.3
 const CAPSULE_FALLBACK_TOP = 1.51
 const RIG_DEFAULT_TOP = 1.72
@@ -506,6 +518,18 @@ export class CharacterPeople implements PersonVisualSystem {
         slot.lean += (lean - slot.lean) * smoothing(8, dt)
       }
 
+      // Heads turn to the person being talked to.
+      let headTarget = 0
+      if (this.motion > 0 && LOOK_POSES.has(p.pose)) {
+        const other = nearestOther(inputs, n, i, LOOK_REACH)
+        if (other >= 0) {
+          const o = inputs[other]!
+          const turn = shortestArc(slot.yaw, Math.atan2(o.x - p.x, o.z - p.z))
+          if (Math.abs(turn) < MAX_HEAD_YAW * 1.6) headTarget = Math.max(-MAX_HEAD_YAW, Math.min(MAX_HEAD_YAW, turn))
+        }
+      }
+      slot.headYaw += (headTarget - slot.headYaw) * smoothing(5, dt)
+
       slot.wrapper.position.set(p.x, p.y + resolution.seatOffsetY, p.z)
       slot.wrapper.rotation.set(0, slot.yaw, slot.lean)
       slot.wrapper.scale.setScalar(scale)
@@ -706,6 +730,9 @@ export class CharacterPeople implements PersonVisualSystem {
       lean: 0,
       yawReady: false,
       groundSpeed: 0,
+      headYaw: 0,
+      headBone: null,
+      headFor: null,
       posed: false,
       blink: createBlinkState(id),
       lastEyeState: null,
@@ -1058,6 +1085,7 @@ export class CharacterPeople implements PersonVisualSystem {
           mixer.update(stepDt)
           assembled.mesh.updateMatrixWorld(true)
           slot.posed = true
+          this.turnHead(slot, assembled)
         }
       }
     }
@@ -1082,6 +1110,22 @@ export class CharacterPeople implements PersonVisualSystem {
 
     const heldKind = resolveHeldProp(resolution.clip, input.carrying, input.seated)
     syncHeldProp(slot.propRoot, heldKind, assembled.attach.handR, this.deps.propDeps)
+  }
+
+  /** Adds the look-at turn on top of the clip's head pose, about the world vertical. */
+  private turnHead(slot: CharacterSlot, assembled: AssembledCharacter): void {
+    if (Math.abs(slot.headYaw) < 1e-3) return
+    if (slot.headFor !== assembled) {
+      slot.headFor = assembled
+      slot.headBone = assembled.skeleton.getBoneByName('Head') ?? null
+    }
+    const head = slot.headBone
+    const parent = head?.parent
+    if (!head || !parent) return
+    parent.getWorldQuaternion(TMP_QUAT).invert()
+    TMP_AXIS.set(0, 1, 0).applyQuaternion(TMP_QUAT).normalize()
+    head.quaternion.premultiply(TMP_QUAT_B.setFromAxisAngle(TMP_AXIS, slot.headYaw))
+    head.updateMatrixWorld(true)
   }
 
   private recordMixerRate(dt: number, updates: number): void {
@@ -1110,6 +1154,24 @@ export class CharacterPeople implements PersonVisualSystem {
       }
     }
   }
+}
+
+/** Index of the closest other visible person within `reach` metres on the same level, or -1. */
+function nearestOther(inputs: readonly PersonVisualInput[], n: number, self: number, reach: number): number {
+  const me = inputs[self]!
+  let best = -1
+  let bestD = reach * reach
+  for (let j = 0; j < n; j += 1) {
+    if (j === self) continue
+    const o = inputs[j]!
+    if (o.opacity <= 0 || Math.abs(o.y - me.y) > 1) continue
+    const d = (o.x - me.x) ** 2 + (o.z - me.z) ** 2
+    if (d < bestD) {
+      bestD = d
+      best = j
+    }
+  }
+  return best
 }
 
 function setFadeSat(assembled: AssembledCharacter, fade: number, sat: number): void {
