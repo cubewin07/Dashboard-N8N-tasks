@@ -138,8 +138,9 @@ describe('P05 calendar (P05-T11)', () => {
     for (const id of cs) set(id, 'idle')
     for (const id of mkt) set(id, 'off_shift')
     w.run(1)
+    const atDesk = new Set(idle.options.filter((o) => o.slotTypes.length === 0 && !o.when).map((o) => o.key))
     for (const id of cs) {
-      expect(w.director.person(id)!.idleKey).toBe('stay_at_desk')
+      expect(atDesk.has(w.director.person(id)!.idleKey ?? '')).toBe(true)
       expect(w.debug(id)!.intent).toMatch(/^IdleAtDesk/)
     }
     for (const id of mkt) {

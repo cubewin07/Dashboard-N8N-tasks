@@ -31,8 +31,10 @@ export const POSE_KEYS = [
   'play_arcade',
   'play_boardgame',
   'karaoke',
-  // 2026-12-03: lunch
+  // 2026-12-03: lunch, idle at the desk
   'eat',
+  'lean_back',
+  'stretch',
 ] as const
 
 export type PoseKey = (typeof POSE_KEYS)[number]
@@ -54,6 +56,8 @@ const SEATED: ReadonlySet<PoseKey> = new Set<PoseKey>([
   'tea',
   'play_boardgame',
   'eat',
+  'lean_back',
+  'stretch',
 ])
 
 /** Poses a station puts a body on a seat for (the bed is lying, not sitting). */

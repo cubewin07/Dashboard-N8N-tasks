@@ -6,6 +6,8 @@
   "maxDeptAwayShare": 0.3,
   "options": [
     { "key": "stay_at_desk", "slotTypes": [], "minPeople": 1, "maxPeople": 1, "durationMinutes": [15, 45], "floors": "own", "weight": 1.0, "anim": "sit_phone" },
+    { "key": "desk_lean_back", "slotTypes": [], "minPeople": 1, "maxPeople": 1, "durationMinutes": [8, 20], "floors": "own", "weight": 0.7, "anim": "lean_back" },
+    { "key": "desk_stretch", "slotTypes": [], "minPeople": 1, "maxPeople": 1, "durationMinutes": [3, 6], "floors": "own", "weight": 0.35, "anim": "stretch" },
     { "key": "chat_pair", "slotTypes": ["idle_chat", "idle_water"], "minPeople": 2, "maxPeople": 2, "durationMinutes": [10, 25], "floors": "own", "weight": 1.1, "anim": "talk", "emote": "talk" },
     { "key": "coffee", "slotTypes": ["idle_coffee"], "minPeople": 1, "maxPeople": 1, "durationMinutes": [10, 20], "floors": "leisure", "weight": 0.8, "anim": "coffee", "emote": "coffee" },
     { "key": "tea_table", "slotTypes": ["idle_tea_table"], "minPeople": 1, "maxPeople": 4, "durationMinutes": [15, 35], "floors": "leisure", "weight": 0.8, "anim": "tea", "emote": "talk" },
