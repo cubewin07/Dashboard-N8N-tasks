@@ -386,6 +386,38 @@ describe('CharacterVisual / CharacterPeople (P07b-T09, T13)', () => {
     system.dispose()
   })
 
+  it('a one-shot plays once and then holds the rest pose, not a loop of restarts', async () => {
+    testClips.set('celebrate', makeTestClip('celebrate', 0.5))
+    const system = new CharacterPeople(makeTestDeps())
+    const input = makeInput('emp_once', { pose: 'done' })
+    system.sync([input], 1, 1 / 60)
+    await flushPromises()
+    const slot = slotOf(system, 'emp_once')
+    const seen: string[] = []
+    for (let f = 0; f < 120; f += 1) {
+      system.sync([input], 1, 1 / 30)
+      if (seen[seen.length - 1] !== slot.currentClip) seen.push(slot.currentClip!)
+    }
+    expect(seen).toEqual(['celebrate', 'idle'])
+    system.dispose()
+  })
+
+  it('turns are eased towards the director heading instead of snapping', async () => {
+    const system = new CharacterPeople(makeTestDeps())
+    const input = makeInput('emp_turn')
+    system.sync([input], 1, 1 / 60)
+    await flushPromises()
+    system.sync([input], 1, 1 / 60)
+    const wrapper = (system as unknown as { slots: Map<string, { wrapper: THREE.Group }> }).slots.get('emp_turn')!.wrapper
+    input.yaw = Math.PI / 2
+    system.sync([input], 1, 1 / 60)
+    expect(wrapper.rotation.y).toBeGreaterThan(0)
+    expect(wrapper.rotation.y).toBeLessThan(Math.PI / 4)
+    for (let f = 0; f < 60; f += 1) system.sync([input], 1, 1 / 60)
+    expect(wrapper.rotation.y).toBeCloseTo(Math.PI / 2, 2)
+    system.dispose()
+  })
+
   it('T09/R3/R8: applies seated seatYOffset, camera frustum culling, and hidden floor 0 Hz LOD', async () => {
     const system = new CharacterPeople(makeTestDeps())
     const empId = 'emp_seated' as EmployeeId

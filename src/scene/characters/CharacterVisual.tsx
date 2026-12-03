@@ -7,6 +7,7 @@ import { useSavedAppearance } from '@/office/appearanceStore'
 import { hashString } from '@/scene/director/rng'
 import { getLoadProgress, subscribeModels } from '@/scene/render/assets/modelStore'
 import { CapsulePeople } from '@/scene/render/CapsulePeople'
+import { easeYaw, leanForTurn, shortestArc, smoothing } from '@/scene/render/capsulePose'
 import { SCENE_PALETTE } from '@/scene/render/palette'
 import type { PersonVisualInput, PersonVisualSystem } from '@/scene/render/PersonVisual'
 import { hashAppearance, migrateAppearance } from './appearance'
@@ -101,6 +102,14 @@ interface CharacterSlot {
   currentClip: string | null
   currentAction: THREE.AnimationAction | null
   oneShotClip: string | null
+  /** The one-shot has played to the end; hold the fallback until the pose changes. */
+  oneShotDone: boolean
+  /** Drawn heading (eased towards the director's) and sideways lean into turns. */
+  yaw: number
+  lean: number
+  yawReady: boolean
+  /** Measured ground speed (m/s, smoothed): the stride follows the feet, not a clock. */
+  groundSpeed: number
   /** False until the mixer has written a pose at least once (bind pose otherwise). */
   posed: boolean
   blink: BlinkState
@@ -125,6 +134,13 @@ interface MixerRateSample {
 const DEFAULT_CAPACITY = 256
 const DEFAULT_MAX_ASSEMBLIES_PER_FRAME = 2
 const CROSSFADE_SECONDS = 0.2
+/** How quickly the drawn heading follows the director's (1/s). */
+const YAW_RATE = 14
+/** Faster than anyone walks: a jump (stairs, a fade-teleport), not a step. */
+const TELEPORT_MPS = 7
+/** Stride cadence limits (× the authored walk): never a moonwalk, never a sprint. */
+const MIN_WALK_MPS = 0.35
+const MAX_WALK_RATE = 2.3
 const PICK_RADIUS = 0.3
 const CAPSULE_FALLBACK_TOP = 1.51
 const RIG_DEFAULT_TOP = 1.72
@@ -457,16 +473,41 @@ export class CharacterPeople implements PersonVisualSystem {
       }
 
       const scale = slot.heightScale
+      // Ground speed from where the feet actually went this frame.
+      let measured = 0
+      if (dt > 0 && animDt > 0 && slot.yawReady) {
+        const v = Math.hypot(p.x - slot.lastX, p.z - slot.lastZ) / dt
+        measured = v > TELEPORT_MPS ? slot.groundSpeed : v
+      }
+      slot.groundSpeed += (measured - slot.groundSpeed) * smoothing(10, dt)
+      const walking = p.pose === 'walk' || p.pose === 'carry_walk'
+      const strideSpeed = walking
+        ? Math.min(MAX_WALK_RATE * 1.3, Math.max(MIN_WALK_MPS, slot.groundSpeed)) / scale
+        : undefined
       const resolution = resolveActionClip(p.pose, {
         carrying: p.carrying,
         speed01: p.speed01,
+        speed: strideSpeed,
         personSeed: slot.seed,
         heightScale: scale,
         seated: p.seated,
       })
 
+      // Turns are eased (the director steps at 10 Hz) and walkers lean into them.
+      if (!slot.yawReady || fade === 0) {
+        slot.yaw = p.yaw
+        slot.lean = 0
+        slot.yawReady = true
+      } else if (dt > 0) {
+        const before = slot.yaw
+        slot.yaw = easeYaw(slot.yaw, p.yaw, smoothing(YAW_RATE, dt))
+        const yawRate = shortestArc(before, slot.yaw) / dt
+        const lean = walking ? leanForTurn(yawRate, Math.min(1, slot.groundSpeed / 1.3), this.motion) : 0
+        slot.lean += (lean - slot.lean) * smoothing(8, dt)
+      }
+
       slot.wrapper.position.set(p.x, p.y + resolution.seatOffsetY, p.z)
-      slot.wrapper.rotation.set(0, p.yaw, 0)
+      slot.wrapper.rotation.set(0, slot.yaw, slot.lean)
       slot.wrapper.scale.setScalar(scale)
 
       if (fade === 0) {
@@ -660,6 +701,11 @@ export class CharacterPeople implements PersonVisualSystem {
       currentClip: null,
       currentAction: null,
       oneShotClip: null,
+      oneShotDone: false,
+      yaw: 0,
+      lean: 0,
+      yawReady: false,
+      groundSpeed: 0,
       posed: false,
       blink: createBlinkState(id),
       lastEyeState: null,
@@ -698,6 +744,7 @@ export class CharacterPeople implements PersonVisualSystem {
     slot.currentAction = null
     slot.currentClip = null
     slot.oneShotClip = null
+    slot.oneShotDone = false
     slot.posed = false
     slot.lastEyeState = null
     this.totalDisposedCount += 1
@@ -938,7 +985,8 @@ export class CharacterPeople implements PersonVisualSystem {
 
     if (mixer && clips) {
       const desiredClipName = resolution.clip
-      let clip = clips.get(desiredClipName) ?? clips.get('idle')
+      // A missing clip never stands a seated person up.
+      let clip = clips.get(desiredClipName) ?? clips.get(input.seated ? 'sit_idle' : 'idle') ?? clips.get('idle')
       if (!clip) {
         const first = clips.values().next()
         clip = first.done ? undefined : first.value
@@ -947,7 +995,9 @@ export class CharacterPeople implements PersonVisualSystem {
       if (clip) {
         let targetName = clip.name || desiredClipName
         if (!resolution.loop && slot.oneShotClip === targetName && slot.currentAction) {
-          if (!slot.currentAction.isRunning() && resolution.oneShotPrev) {
+          // Played once: hold the rest pose until the director asks for something else.
+          if (slot.oneShotDone || (!slot.currentAction.isRunning() && resolution.oneShotPrev)) {
+            slot.oneShotDone = true
             const fallbackName = input.seated ? 'sit_idle' : 'idle'
             const fallbackClip = clips.get(fallbackName)
             if (fallbackClip) {
@@ -957,6 +1007,7 @@ export class CharacterPeople implements PersonVisualSystem {
           }
         } else if (resolution.loop) {
           slot.oneShotClip = null
+          slot.oneShotDone = false
         }
 
         let action = slot.actions.get(targetName)
@@ -965,7 +1016,12 @@ export class CharacterPeople implements PersonVisualSystem {
           slot.actions.set(targetName, action)
         }
 
-        const effectiveTimeScale = this.motion === 0 ? 0 : resolution.timeScale
+        // The rest pose after a one-shot loops, whatever the director's pose says.
+        const loops = targetName === resolution.clip ? resolution.loop : true
+        // Everyone breathes and types at their own pace, never in unison.
+        const isWalk = targetName === 'walk' || targetName === 'carry_walk'
+        const variety = loops && !isWalk ? 0.92 + (((slot.seed >>> 7) % 1000) / 1000) * 0.16 : 1
+        const effectiveTimeScale = this.motion === 0 ? 0 : resolution.timeScale * variety
         if (slot.currentClip !== targetName) {
           switched = true
           // Paused: a crossfade could not advance, so cut straight to the new pose.
@@ -973,15 +1029,17 @@ export class CharacterPeople implements PersonVisualSystem {
             mixer.stopAllAction()
             slot.currentAction = null
           }
-          if (resolution.loop) {
+          if (loops) {
             action.setLoop(THREE.LoopRepeat, Infinity)
             action.clampWhenFinished = false
           } else {
             action.setLoop(THREE.LoopOnce, 1)
             action.clampWhenFinished = true
             slot.oneShotClip = targetName
+            slot.oneShotDone = false
           }
           action.reset()
+          if (loops && !isWalk) action.time = ((slot.seed % 997) / 997) * clip.duration
           action.enabled = true
           action.setEffectiveTimeScale(effectiveTimeScale)
           action.setEffectiveWeight(1)
