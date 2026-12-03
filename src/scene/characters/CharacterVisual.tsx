@@ -5,6 +5,7 @@ import type { AppearanceV1 } from '@/domain/appearance'
 import type { EmployeeId } from '@/domain/primitives'
 import { useSavedAppearance } from '@/office/appearanceStore'
 import { hashString } from '@/scene/director/rng'
+import { TUNING } from '@/scene/director/tuning'
 import { getLoadProgress, subscribeModels } from '@/scene/render/assets/modelStore'
 import { CapsulePeople } from '@/scene/render/CapsulePeople'
 import { easeYaw, leanForTurn, shortestArc, smoothing } from '@/scene/render/capsulePose'
@@ -12,6 +13,7 @@ import { SCENE_PALETTE } from '@/scene/render/palette'
 import type { PersonVisualInput, PersonVisualSystem } from '@/scene/render/PersonVisual'
 import { hashAppearance, migrateAppearance } from './appearance'
 import {
+  getAnimClipMeta,
   loadAnimLibrary,
   resolveActionClip,
   type ActionClipResolution,
@@ -141,6 +143,12 @@ interface MixerRateSample {
 const DEFAULT_CAPACITY = 256
 const DEFAULT_MAX_ASSEMBLIES_PER_FRAME = 2
 const CROSSFADE_SECONDS = 0.2
+/** Sitting down and getting up blend over the director's lowering time, so the hips travel instead of popping. */
+const SIT_CROSSFADE_SECONDS = TUNING.sitDownSeconds
+
+function isSeatedClip(name: string | null): boolean {
+  return name ? getAnimClipMeta(name)?.seated === true : false
+}
 /** How quickly the drawn heading follows the director's (1/s). */
 const YAW_RATE = 14
 /** Faster than anyone walks: a jump (stairs, a fade-teleport), not a step. */
@@ -1101,7 +1109,8 @@ export class CharacterPeople implements PersonVisualSystem {
           action.setEffectiveWeight(1)
           action.play()
           if (slot.currentAction && slot.currentAction !== action) {
-            action.crossFadeFrom(slot.currentAction, CROSSFADE_SECONDS, false)
+            const fade = isSeatedClip(slot.currentClip) !== isSeatedClip(targetName) ? SIT_CROSSFADE_SECONDS : CROSSFADE_SECONDS
+            action.crossFadeFrom(slot.currentAction, fade, false)
           }
           slot.currentClip = targetName
           slot.currentAction = action

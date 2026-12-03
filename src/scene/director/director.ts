@@ -110,6 +110,9 @@ interface Agent {
   started: boolean
   /** Scratch for the running action. */
   path: Vec2[] | null
+  /** Sitting down / getting up: which step (0, 1, 2) and when it began (action seconds). */
+  phase: number
+  phaseAt: number
   pathIndex: number
   fromX: number
   fromZ: number
@@ -166,6 +169,12 @@ interface Waiting {
   floorIndex: number
   nearEmployeeId: EmployeeId
   place: SeatPlace
+}
+
+/** Where a person stands before lowering into a seat: a step out in the direction they will face. */
+function frontOfSeat(station: Station): Vec2 {
+  const d = TUNING.seatFrontMetres
+  return { x: station.seat.x + Math.sin(station.heading) * d, z: station.seat.z + Math.cos(station.heading) * d }
 }
 
 function turnToward(current: number, target: number, maxStep: number): number {
@@ -560,6 +569,8 @@ export class Director {
       step: 0,
       t: 0,
       started: false,
+      phase: 0,
+      phaseAt: 0,
       path: null,
       pathIndex: 0,
       fromX: 0,
@@ -1320,7 +1331,10 @@ export class Director {
           agent.fromX = agent.bx
           agent.fromZ = agent.bz
           agent.station = station
+          agent.phase = 0
+          agent.phaseAt = 0
         }
+        if (isSeatedPose(station.pose)) return this.sitDown(agent, station, dt)
         const k = Math.min(1, (agent.t + dt) / this.glideSeconds(agent, station.seat))
         const e = k * k * (3 - 2 * k)
         agent.bx = agent.fromX + (station.seat.x - agent.fromX) * e
@@ -1341,6 +1355,7 @@ export class Director {
       case 'stand': {
         const station = agent.station
         if (!station) return true
+        if (isSeatedPose(station.pose)) return this.getUp(agent, station, dt)
         if (!agent.started) {
           agent.fromX = agent.bx
           agent.fromZ = agent.bz
@@ -1430,6 +1445,74 @@ export class Director {
    * Sitting down or getting up takes longer the further the seat is from where
    * one stands (a bench seat behind a table), so nobody glides onto it.
    */
+  /**
+   * Sitting down the way people do: step in front of the seat, turn the back
+   * to it, then lower into it (the seated clip blends in over the same time).
+   */
+  private sitDown(agent: Agent, station: Station, dt: number): boolean {
+    const sim = agent.sim
+    if (agent.phase === 0) {
+      const front = frontOfSeat(station)
+      if (this.steer(agent, front, TUNING.sitGlideSpeed * agent.fast, dt)) {
+        sim.pose = this.walkPose(agent)
+        return false
+      }
+      agent.phase = 1
+    }
+    if (agent.phase === 1) {
+      if (Math.abs(angleBetween(sim.heading, station.heading)) > TUNING.seatTurnSlack) {
+        sim.heading = turnToward(sim.heading, station.heading, TUNING.seatTurnRate * agent.fast * dt)
+        sim.pose = 'stand'
+        return false
+      }
+      agent.phase = 2
+      agent.phaseAt = agent.t
+      agent.fromX = agent.bx
+      agent.fromZ = agent.bz
+    }
+    sim.pose = station.pose
+    sim.seated = true
+    const k = Math.min(1, ((agent.t - agent.phaseAt + dt) * agent.fast) / TUNING.sitDownSeconds)
+    const e = k * k * (3 - 2 * k)
+    agent.bx = agent.fromX + (station.seat.x - agent.fromX) * e
+    agent.bz = agent.fromZ + (station.seat.z - agent.fromZ) * e
+    sim.heading = turnToward(sim.heading, station.heading, TUNING.seatTurnRate * agent.fast * dt)
+    if (k < 1) return false
+    sim.heading = station.heading
+    if (station.isDesk) {
+      agent.memory.atDesk = true
+      agent.memory.awayOnWork = false
+      agent.memory.arriving = false
+    }
+    return true
+  }
+
+  /** Getting up: rise on the spot (the standing clip blends in), then step off to the approach. */
+  private getUp(agent: Agent, station: Station, dt: number): boolean {
+    const sim = agent.sim
+    if (!agent.started) {
+      agent.phase = 0
+      agent.phaseAt = 0
+      sim.pose = 'stand'
+      sim.seated = false
+      if (station.isDesk) {
+        agent.memory.atDesk = false
+        if (!isLeisureIntent(agent.intent)) agent.memory.awayOnWork = true
+      }
+    }
+    if (agent.phase === 0) {
+      sim.pose = 'stand'
+      if ((agent.t + dt) * agent.fast < TUNING.sitDownSeconds) return false
+      agent.phase = 1
+    }
+    if (this.steer(agent, station.approach, TUNING.sitGlideSpeed * agent.fast, dt)) {
+      sim.pose = this.walkPose(agent)
+      return false
+    }
+    agent.station = null
+    return true
+  }
+
   private glideSeconds(agent: Agent, to: Vec2): number {
     const dist = Math.hypot(to.x - agent.fromX, to.z - agent.fromZ)
     return Math.max(TUNING.sitSeconds, dist / TUNING.sitGlideSpeed)

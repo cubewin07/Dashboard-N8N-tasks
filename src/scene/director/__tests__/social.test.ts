@@ -182,3 +182,42 @@ describe('idle chats', () => {
     expect(listening).toBeGreaterThan(talking * 0.3)
   }, 120_000)
 })
+
+describe('sitting down and getting up (2026-12-03)', () => {
+  it('rises on the spot first, and sits down by stepping in, turning, then lowering', () => {
+    const w = makeWorld('seat-motion')
+    w.run(0.5)
+    startTask(w, ASKER)
+    w.emit((seq, at, id) =>
+      makeEvent('task.handed_off', { taskId: TASK, fromId: ASKER, toId: HELPER }, { seq, at, id }),
+    )
+    // Getting up: standing pose, not seated, and not moving for the rise.
+    const rise: { x: number; z: number }[] = []
+    w.run(10, () => {
+      const d = w.debug(ASKER)!
+      if (d.action === 'stand' && d.pose === 'stand') rise.push({ x: d.x, z: d.z })
+      return d.action === 'walk'
+    })
+    expect(rise.length * TUNING.tickSeconds).toBeGreaterThanOrEqual(TUNING.sitDownSeconds * 0.8)
+    expect(Math.hypot(rise.at(-1)!.x - rise[0]!.x, rise.at(-1)!.z - rise[0]!.z)).toBeLessThan(0.01)
+
+    // Back home: within the sit action the standing turn comes before the seated pose,
+    // and the body still travels into the seat while that pose blends in.
+    const home = w.layout.seatOf[ASKER]!.floorKey
+    const poses: string[] = []
+    const lowering: { x: number; z: number }[] = []
+    w.run(240, () => {
+      const d = w.debug(ASKER)!
+      if (d.floorKey !== home || d.action !== 'sit') return poses.length > 0
+      if (poses.at(-1) !== d.pose) poses.push(d.pose)
+      if (d.pose === 'sit_work') lowering.push({ x: d.x, z: d.z })
+      return false
+    })
+    expect(poses.indexOf('stand')).toBeGreaterThanOrEqual(0)
+    expect(poses.indexOf('sit_work')).toBeGreaterThan(poses.indexOf('stand'))
+    expect(lowering.length).toBeGreaterThan(2)
+    const travel = Math.hypot(lowering.at(-1)!.x - lowering[0]!.x, lowering.at(-1)!.z - lowering[0]!.z)
+    expect(travel).toBeGreaterThan(0.1)
+    expect(w.director.stats().teleports).toBe(0)
+  })
+})

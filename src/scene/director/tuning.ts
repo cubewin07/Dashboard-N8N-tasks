@@ -21,6 +21,14 @@ export const TUNING = {
   turnInPlace: 1.9,
 
   sitSeconds: 0.4,
+  /** Seconds to lower into a seat or rise out of it (the clip blend matches). */
+  sitDownSeconds: 0.55,
+  /** A seat is sat on from this far in front of it (m): step in, turn, lower back. */
+  seatFrontMetres: 0.3,
+  /** Turning on the spot to put the back to the seat (rad/s). */
+  seatTurnRate: 5,
+  /** Heading error (rad) under which the body starts to lower. */
+  seatTurnSlack: 0.3,
   /** Fastest a body slides between standing spot and seat (m/s). */
   sitGlideSpeed: 0.9,
   fadeSeconds: 0.3,
