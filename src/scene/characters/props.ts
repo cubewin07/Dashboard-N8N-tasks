@@ -54,6 +54,46 @@ let defaultLoader: GLTFLoader | null = null
 
 const tmpInvParent = new THREE.Matrix4()
 const tmpLocalMat = new THREE.Matrix4()
+const tmpEuler = new THREE.Euler()
+const tmpQuat = new THREE.Quaternion()
+
+const DEG = Math.PI / 180
+
+/** A held prop's rotation in the body frame (degrees): `pitch` tilts the top forward, `yaw` turns it. */
+export interface HeldPropOrient {
+  pitch: number
+  yaw: number
+}
+
+/**
+ * How each prop is held, in the body frame, not the hand bone's: the hand
+ * bones' axes point every which way across the clips (a cup measured 84-103°
+ * off vertical in `drink`, the phone's screen faced away in `sit_phone`).
+ * `use` while doing the thing (seated clips, drinking, singing), `carry` while
+ * walking or standing about. Screens and pages tilt their -Z face toward the eyes.
+ */
+const HELD_PROP_ORIENT: Readonly<Record<HeldPropKind, { use: HeldPropOrient; carry: HeldPropOrient }>> = {
+  document: { use: { pitch: 50, yaw: 0 }, carry: { pitch: 0, yaw: 90 } },
+  phone: { use: { pitch: 55, yaw: 0 }, carry: { pitch: 0, yaw: 90 } },
+  tablet: { use: { pitch: 40, yaw: 0 }, carry: { pitch: 0, yaw: 90 } },
+  laptop: { use: { pitch: 0, yaw: 90 }, carry: { pitch: 0, yaw: 90 } },
+  box: { use: { pitch: 0, yaw: 0 }, carry: { pitch: 0, yaw: 0 } },
+  camera: { use: { pitch: 0, yaw: 0 }, carry: { pitch: 0, yaw: 0 } },
+  cup: { use: { pitch: 0, yaw: 0 }, carry: { pitch: 0, yaw: 0 } },
+  // Built along +Z (see gen_held_props.py): a -90° pitch stands it upright.
+  bowl: { use: { pitch: -90, yaw: 0 }, carry: { pitch: -90, yaw: 0 } },
+  mic: { use: { pitch: -25, yaw: 0 }, carry: { pitch: 0, yaw: 0 } },
+  paddle: { use: { pitch: 0, yaw: 0 }, carry: { pitch: 0, yaw: 0 } },
+}
+
+const CARRY_CLIPS = new Set<string>(['walk', 'carry_walk', 'idle', 'think', 'elevator_wait', 'listen', 'stand_talk_a', 'stand_talk_b', 'wave'])
+
+/** The body-frame orientation for `kind` in `clip`, or null for an unknown kind. */
+export function heldPropOrientation(kind: string | null, clip: string): HeldPropOrient | null {
+  if (!kind || !isHeldPropKind(kind)) return null
+  const o = HELD_PROP_ORIENT[kind]
+  return CARRY_CLIPS.has(clip) ? o.carry : o.use
+}
 
 function getDefaultLoader(): GLTFLoader {
   if (!defaultLoader) {
@@ -183,13 +223,16 @@ function hasUnmanagedChild(propRoot: THREE.Object3D): boolean {
 
 /**
  * Sync `propRoot` to follow `boneHandR`'s world transform and show the mesh for `kind`.
- * Returns `true` when `propRoot` is visible.
+ * With `orient`, only the grip position (and scale) follows the hand; the
+ * rotation is `orient` in the parent's frame (the character wrapper, which
+ * carries the body's yaw). Returns `true` when `propRoot` is visible.
  */
 export function syncHeldProp(
   propRoot: THREE.Object3D,
   kind: string | null,
   boneHandR: THREE.Object3D | null,
   deps?: HeldPropDeps,
+  orient?: HeldPropOrient | null,
 ): boolean {
   if (!kind || !boneHandR) {
     propRoot.visible = false
@@ -205,6 +248,10 @@ export function syncHeldProp(
     tmpLocalMat.decompose(propRoot.position, propRoot.quaternion, propRoot.scale)
   } else {
     boneHandR.matrixWorld.decompose(propRoot.position, propRoot.quaternion, propRoot.scale)
+  }
+  if (orient) {
+    tmpEuler.set(orient.pitch * DEG, orient.yaw * DEG, 0, 'YXZ')
+    propRoot.quaternion.copy(tmpQuat.setFromEuler(tmpEuler))
   }
   propRoot.updateMatrixWorld(true)
 

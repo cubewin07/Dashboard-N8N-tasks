@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearHeldPropCache,
   HELD_PROP_MODELS,
+  heldPropOrientation,
   loadHeldProp,
   registerHeldPropModel,
   resolveHeldProp,
@@ -193,5 +194,35 @@ describe('lunch bowl (2026-12-03)', () => {
     expect(resolveOffHandProp('eat', false)).toBeNull()
     expect(resolveOffHandProp('sit_type', true)).toBeNull()
     expect(resolveHeldProp('sit_eat', 'document', true)).toBeNull()
+  })
+})
+
+describe('held props are oriented by the body, not the hand bone (2026-12-03)', () => {
+  it('keeps a cup upright and tilts a phone screen toward the eyes, however the hand is turned', () => {
+    const rig = buildRigWithHandR()
+    rig.rightHand.rotation.set(1.3, -0.7, 0.9)
+    rig.root.updateMatrixWorld(true)
+    const propRoot = new THREE.Group()
+    rig.root.add(propRoot)
+    registerHeldPropModel('cup', new THREE.Group())
+    syncHeldProp(propRoot, 'cup', rig.attachHandR, undefined, heldPropOrientation('cup', 'drink'))
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(propRoot.quaternion)
+    expect(up.y).toBeCloseTo(1, 5)
+    // Position still follows the grip.
+    const grip = new THREE.Vector3().setFromMatrixPosition(rig.attachHandR.matrixWorld)
+    expect(propRoot.getWorldPosition(new THREE.Vector3()).distanceTo(grip)).toBeLessThan(1e-6)
+
+    registerHeldPropModel('phone', new THREE.Group())
+    syncHeldProp(propRoot, 'phone', rig.attachHandR, undefined, heldPropOrientation('phone', 'sit_phone'))
+    const screen = new THREE.Vector3(0, 0, -1).applyQuaternion(propRoot.quaternion)
+    expect(screen.y).toBeGreaterThan(0.6) // faces up toward the face
+    expect(screen.z).toBeLessThan(0) // and back toward the person
+  })
+
+  it('carried papers hang at the side; unknown kinds keep the hand rotation', () => {
+    expect(heldPropOrientation('document', 'carry_walk')).toEqual({ pitch: 0, yaw: 90 })
+    expect(heldPropOrientation('document', 'sit_read')).toEqual({ pitch: 50, yaw: 0 })
+    expect(heldPropOrientation(null, 'walk')).toBeNull()
+    expect(heldPropOrientation('banana', 'walk')).toBeNull()
   })
 })

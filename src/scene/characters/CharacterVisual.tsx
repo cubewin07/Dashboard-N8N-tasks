@@ -43,7 +43,14 @@ import {
   type PartLoaderDeps,
   type WardrobeMeta,
 } from './partLoader'
-import { preloadHeldProps, resolveHeldProp, resolveOffHandProp, syncHeldProp, type HeldPropDeps } from './props'
+import {
+  heldPropOrientation,
+  preloadHeldProps,
+  resolveHeldProp,
+  resolveOffHandProp,
+  syncHeldProp,
+  type HeldPropDeps,
+} from './props'
 
 export type CharacterRenderMode = 'capsule' | 'full'
 
@@ -1147,9 +1154,16 @@ export class CharacterPeople implements PersonVisualSystem {
     }
 
     const heldKind = resolveHeldProp(resolution.clip, input.carrying, input.seated)
-    syncHeldProp(slot.propRoot, heldKind, assembled.attach.handR, this.deps.propDeps)
+    const playing = slot.currentClip ?? resolution.clip
+    syncHeldProp(slot.propRoot, heldKind, assembled.attach.handR, this.deps.propDeps, heldPropOrientation(heldKind, playing))
     const offHandKind = resolveOffHandProp(resolution.clip, input.seated)
-    syncHeldProp(slot.propRootL, offHandKind, assembled.attach.handL, this.deps.propDeps)
+    syncHeldProp(
+      slot.propRootL,
+      offHandKind,
+      assembled.attach.handL,
+      this.deps.propDeps,
+      heldPropOrientation(offHandKind, playing),
+    )
   }
 
   /** Adds the look-at turn on top of the clip's head pose, about the world vertical. */
