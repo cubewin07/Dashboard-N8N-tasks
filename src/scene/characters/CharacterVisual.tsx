@@ -41,7 +41,7 @@ import {
   type PartLoaderDeps,
   type WardrobeMeta,
 } from './partLoader'
-import { preloadHeldProps, resolveHeldProp, syncHeldProp, type HeldPropDeps } from './props'
+import { preloadHeldProps, resolveHeldProp, resolveOffHandProp, syncHeldProp, type HeldPropDeps } from './props'
 
 export type CharacterRenderMode = 'capsule' | 'full'
 
@@ -98,6 +98,8 @@ interface CharacterSlot {
   failed: boolean
   wrapper: THREE.Group
   propRoot: THREE.Group
+  /** Follows the left hand (the lunch bowl). */
+  propRootL: THREE.Group
   mixer: THREE.AnimationMixer | null
   actions: Map<string, THREE.AnimationAction>
   currentClip: string | null
@@ -723,6 +725,10 @@ export class CharacterPeople implements PersonVisualSystem {
     propRoot.name = `character-prop-${id}`
     propRoot.visible = false
     wrapper.add(propRoot)
+    const propRootL = new THREE.Group()
+    propRootL.name = `character-prop-l-${id}`
+    propRootL.visible = false
+    wrapper.add(propRootL)
     this.object.add(wrapper)
 
     return {
@@ -740,6 +746,7 @@ export class CharacterPeople implements PersonVisualSystem {
       failed: false,
       wrapper,
       propRoot,
+      propRootL,
       mixer: null,
       actions: new Map<string, THREE.AnimationAction>(),
       currentClip: null,
@@ -1132,6 +1139,8 @@ export class CharacterPeople implements PersonVisualSystem {
 
     const heldKind = resolveHeldProp(resolution.clip, input.carrying, input.seated)
     syncHeldProp(slot.propRoot, heldKind, assembled.attach.handR, this.deps.propDeps)
+    const offHandKind = resolveOffHandProp(resolution.clip, input.seated)
+    syncHeldProp(slot.propRootL, offHandKind, assembled.attach.handL, this.deps.propDeps)
   }
 
   /** Adds the look-at turn on top of the clip's head pose, about the world vertical. */

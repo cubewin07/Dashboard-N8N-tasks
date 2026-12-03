@@ -99,6 +99,7 @@ export const CLIP_META: Readonly<Record<string, AnimClipMeta>> = {
     seatHeight: CHAIR_SEAT_HEIGHT,
   },
   sit_frustrated: { clip: 'sit_frustrated', loop: true, duration: 3.0, seated: true, seatHeight: CHAIR_SEAT_HEIGHT },
+  sit_eat: { clip: 'sit_eat', loop: true, duration: 3.0, seated: true, seatHeight: CHAIR_SEAT_HEIGHT },
 }
 
 const SEAT_HEIGHT_BY_CLIP: Readonly<Record<string, number>> = {
@@ -111,6 +112,7 @@ const SEAT_HEIGHT_BY_CLIP: Readonly<Record<string, number>> = {
   sit_listen: CHAIR_SEAT_HEIGHT,
   sit_pleased: CHAIR_SEAT_HEIGHT,
   sit_frustrated: CHAIR_SEAT_HEIGHT,
+  sit_eat: CHAIR_SEAT_HEIGHT,
   sofa_sit: SOFA_SEAT_HEIGHT,
   sleep_bed: BED_MATTRESS_HEIGHT,
 }
@@ -261,6 +263,7 @@ export type KnownActionKey =
   | 'sit_listen'
   | 'sit_pleased'
   | 'sit_frustrated'
+  | 'sit_eat'
 
 const POSE_KEY_SET: ReadonlySet<string> = new Set(POSE_KEYS)
 
@@ -339,6 +342,10 @@ function mapActionToClip(poseOrAction: string, opts: ResolveActionClipOptions): 
     case 'blocked':
     case 'frustrated':
       return opts.seated ? 'sit_frustrated' : 'frustrated'
+    case 'eat':
+      // Lunch is eaten sitting down; a standing fallback just waits.
+      return opts.seated ? 'sit_eat' : 'idle'
+    case 'sit_eat':
     case 'sit_talk':
     case 'sit_listen':
     case 'sit_pleased':

@@ -145,6 +145,12 @@
       "loop": true,
       "duration": 3.0,
       "seated": true
+    },
+    {
+      "clip": "sit_eat",
+      "loop": true,
+      "duration": 3.0,
+      "seated": true
     }
   ]
 }

@@ -86,7 +86,8 @@ Heavy 0..0.8, Slim 0..0.6, Muscle 0..0.8, Chest/Hips/Shoulders 0..1).
 ## 6. Animation clips
 Clip names (exactly): `idle walk carry_walk sit_idle sit_type sit_read sit_phone stand_talk_a stand_talk_b wave think drink
 sleep_desk sleep_bed sofa_sit pingpong arcade karaoke elevator_wait celebrate frustrated sit_talk sit_listen listen
-sit_pleased sit_frustrated` (the last five added 2026-12-03 for face-to-face visits and seated reactions).
+sit_pleased sit_frustrated sit_eat` (2026-12-03: the five before `sit_eat` for face-to-face visits and seated reactions;
+`sit_eat` for lunch, with `held_bowl_01` on `Attach_HandL`).
 - Rotation tracks for bones + a location track for `Hips` only. `Root` never moves (in place). 15 fps keys. Loops 1–3 s
   (one-shots `wave celebrate frustrated sit_pleased` ≤ 2.5 s, still end in their start pose).
 - Walk: `speedMps` 1.3 at timeScale 1 (stride length × cadence), feet do not slide.

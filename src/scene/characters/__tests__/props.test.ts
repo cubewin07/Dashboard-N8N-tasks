@@ -9,6 +9,7 @@ import {
   loadHeldProp,
   registerHeldPropModel,
   resolveHeldProp,
+  resolveOffHandProp,
   syncHeldProp,
 } from '../props'
 
@@ -183,5 +184,14 @@ describe('props', () => {
     expect(a).toBe(b)
     expect(loadAsync).toHaveBeenCalledTimes(1)
     expect(loadAsync).toHaveBeenCalledWith('/assets/models/props/held_cup_01.glb')
+  })
+})
+
+describe('lunch bowl (2026-12-03)', () => {
+  it('the bowl rides on the left hand only while eating seated; the right hand is free', () => {
+    expect(resolveOffHandProp('sit_eat', true)).toBe('bowl')
+    expect(resolveOffHandProp('eat', false)).toBeNull()
+    expect(resolveOffHandProp('sit_type', true)).toBeNull()
+    expect(resolveHeldProp('sit_eat', 'document', true)).toBeNull()
   })
 })

@@ -1,6 +1,6 @@
 """Procedural / keyframed animation library for the shared character rig (P07a-T06).
 
-Authors the 26 clips required by art/CHARACTER-PIPELINE.md §6 using the keyframe DSL
+Authors the 27 clips required by art/CHARACTER-PIPELINE.md §6 using the keyframe DSL
 in art/blender/lib/anim.py, samples at 30 fps, bakes 15 fps keys onto Blender
 Actions + NLA tracks, and exports a skeleton-only GLB (`library`).
 
@@ -191,7 +191,7 @@ def _walk_clip(name, carrying=False):
 
 
 def build_clips():
-    """Return the ordered list of all 26 Clips."""
+    """Return the ordered list of all 27 Clips."""
     clips = []
 
     # 1. idle (3.0 s)
@@ -889,6 +889,41 @@ def build_clips():
             (3.0, {"Head": (16.0, 0.0, 0.0)}),
         ],
         layers=[Layer("Spine2", 0, 1.5, cycles=1)],
+    ))
+
+    # 27. sit_eat (3.0 s) - lunch at the desk: the bowl in the left hand above the desk edge,
+    # the right hand (chopsticks) picks from it, lifts to the mouth, then a short chew.
+    # FK-checked 2026-12-03: bowl grip 0.82 m high, 0.29 m forward, 5 cm left of centre, level;
+    # the right grip goes 0.93 m (over the bowl) to 1.09 m, 0.19 m forward (the mouth).
+    eat_down = {"RightArm": Arm(fwd=34.0, out=14.0, twist=40.0), "RightForeArm": ForeArm(bend=132.0)}
+    eat_up = {"RightArm": Arm(fwd=82.0, out=8.0, twist=40.0), "RightForeArm": ForeArm(bend=132.0)}
+    clips.append(Clip(
+        name="sit_eat",
+        duration=3.0,
+        loop=True,
+        seated=True,
+        base={
+            **_SIT_BASE,
+            "Spine": (8.0, 0.0, 0.0), "Spine1": (4.0, 0.0, 0.0), "Neck": (6.0, 0.0, 0.0),
+            "LeftArm": Arm(fwd=26.0, out=32.0, twist=40.0), "LeftForeArm": ForeArm(bend=132.0),
+            # Palm up: Attach_HandL +Z (the bowl's +Y) points straight up (FK sweep).
+            "LeftHand": Hand(pitch=-30.0, roll=10.0, yaw=-30.0),
+        },
+        keys=[
+            (0.0, {**eat_down, "Head": (12.0, 0.0, 0.0), "RightHand": Hand(pitch=-10.0)}),
+            (0.35, {**eat_down, "Head": (13.0, 0.0, -2.0), "RightHand": Hand(pitch=-4.0)}),
+            (0.6, {**eat_down, "Head": (12.0, 0.0, 0.0), "RightHand": Hand(pitch=-12.0)}),
+            (1.05, {**eat_up, "Head": (2.0, 0.0, 0.0), "RightHand": Hand(pitch=6.0),
+                    "LeftArm": Arm(fwd=30.0, out=32.0, twist=40.0)}),
+            (1.3, {**eat_up, "Head": (0.0, 0.0, 0.0), "RightHand": Hand(pitch=6.0),
+                   "LeftArm": Arm(fwd=30.0, out=32.0, twist=40.0)}),
+            (1.75, {**eat_down, "Head": (4.0, 0.0, 2.0), "RightHand": Hand(pitch=-6.0)}),
+            (2.05, {**eat_down, "Head": (6.0, 0.0, 2.0), "RightHand": Hand(pitch=-6.0)}),
+            (2.35, {**eat_down, "Head": (4.0, 0.0, 1.0), "RightHand": Hand(pitch=-6.0)}),
+            (2.65, {**eat_down, "Head": (8.0, 0.0, 0.0), "RightHand": Hand(pitch=-8.0)}),
+            (3.0, {**eat_down, "Head": (12.0, 0.0, 0.0), "RightHand": Hand(pitch=-10.0)}),
+        ],
+        layers=[Layer("Spine2", 0, 1.0, cycles=1)],
     ))
 
     return clips
