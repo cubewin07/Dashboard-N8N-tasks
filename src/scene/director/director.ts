@@ -171,6 +171,16 @@ interface Waiting {
   place: SeatPlace
 }
 
+/** Unit vector from the stairs landing into the stairwell (or along `fallback` heading). */
+function stairsInward(floor: FloorLayout, fallback: number): Vec2 {
+  const slot = floor.stairsEntrySlot
+  const landing = stairsPoint(floor)
+  const dx = slot.x - landing.x
+  const dz = slot.z - landing.z
+  const len = Math.hypot(dx, dz)
+  return len > 0.05 ? { x: dx / len, z: dz / len } : { x: Math.sin(fallback), z: Math.cos(fallback) }
+}
+
 /** Where a person stands before lowering into a seat: a step out in the direction they will face. */
 function frontOfSeat(station: Station): Vec2 {
   const d = TUNING.seatFrontMetres
@@ -1304,24 +1314,36 @@ export class Director {
       case 'stairs': {
         const fade = TUNING.fadeSeconds
         const travel = stairsTime(action.from, action.to) / agent.fast
+        const stepIn = TUNING.stairsStepMetres
         if (!agent.started) this.counters.stairsTrips += 1
         if (agent.t < fade) {
+          // Walk on into the stairwell while fading, never on the spot.
+          const into = stairsInward(this.layout.floors[action.from]!, sim.heading)
+          if (!agent.started) sim.heading = Math.atan2(into.x, into.z)
+          const step = (stepIn / fade) * dt
+          agent.bx += into.x * step
+          agent.bz += into.z * step
+          sim.speed01 = 1
+          sim.pose = this.walkPose(agent)
           agent.opacityTarget = 0
-          sim.pose = 'walk'
           return false
         }
         if (agent.t < fade + travel) {
           sim.visible = false
           return false
         }
+        const floor = this.layout.floors[action.to]!
+        const landing = stairsPoint(floor)
+        const into = stairsInward(floor, -Math.PI / 2)
         if (!sim.visible) {
-          const floor = this.layout.floors[action.to]!
-          this.place(agent, action.to, stairsPoint(floor))
-          sim.heading = -Math.PI / 2
+          // Come out of the stairwell walking, from a step inside it.
+          this.place(agent, action.to, { x: landing.x + into.x * stepIn, z: landing.z + into.z * stepIn })
+          sim.heading = Math.atan2(-into.x, -into.z)
           sim.visible = true
           sim.opacity = 0
           agent.opacityTarget = 1
         }
+        if (this.steer(agent, landing, (stepIn / fade) * 1.2, dt)) sim.pose = this.walkPose(agent)
         return agent.t >= fade * 2 + travel
       }
 

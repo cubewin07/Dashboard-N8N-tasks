@@ -32,6 +32,8 @@ export const TUNING = {
   /** Fastest a body slides between standing spot and seat (m/s). */
   sitGlideSpeed: 0.9,
   fadeSeconds: 0.3,
+  /** How far people walk into the stairwell while fading out (and out of it while fading in), m. */
+  stairsStepMetres: 0.45,
   dropWaitSeconds: 2.8,
   askChatSeconds: 3,
   askWaveSeconds: 1.2,
