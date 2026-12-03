@@ -33,6 +33,8 @@ const EXPECTED_CLIPS = [
   'sit_pleased',
   'sit_frustrated',
   'sit_eat',
+  'sit_lean_back',
+  'sit_stretch',
 ]
 
 // Fallback copied from art/blender/lib/rig.py BONE_NAMES (used when art/rig.json does not exist yet)

@@ -100,6 +100,8 @@ export const CLIP_META: Readonly<Record<string, AnimClipMeta>> = {
   },
   sit_frustrated: { clip: 'sit_frustrated', loop: true, duration: 3.0, seated: true, seatHeight: CHAIR_SEAT_HEIGHT },
   sit_eat: { clip: 'sit_eat', loop: true, duration: 3.0, seated: true, seatHeight: CHAIR_SEAT_HEIGHT },
+  sit_lean_back: { clip: 'sit_lean_back', loop: true, duration: 4.0, seated: true, seatHeight: CHAIR_SEAT_HEIGHT },
+  sit_stretch: { clip: 'sit_stretch', loop: false, duration: 2.6, seated: true, seatHeight: CHAIR_SEAT_HEIGHT },
 }
 
 const SEAT_HEIGHT_BY_CLIP: Readonly<Record<string, number>> = {
@@ -113,11 +115,13 @@ const SEAT_HEIGHT_BY_CLIP: Readonly<Record<string, number>> = {
   sit_pleased: CHAIR_SEAT_HEIGHT,
   sit_frustrated: CHAIR_SEAT_HEIGHT,
   sit_eat: CHAIR_SEAT_HEIGHT,
+  sit_lean_back: CHAIR_SEAT_HEIGHT,
+  sit_stretch: CHAIR_SEAT_HEIGHT,
   sofa_sit: SOFA_SEAT_HEIGHT,
   sleep_bed: BED_MATTRESS_HEIGHT,
 }
 
-const ONE_SHOT_CLIPS = new Set<string>(['wave', 'celebrate', 'frustrated', 'sit_pleased'])
+const ONE_SHOT_CLIPS = new Set<string>(['wave', 'celebrate', 'frustrated', 'sit_pleased', 'sit_stretch'])
 const warnedUnknownActions = new Set<string>()
 
 let libraryPromise: Promise<AnimLibraryData> | null = null
@@ -264,6 +268,8 @@ export type KnownActionKey =
   | 'sit_pleased'
   | 'sit_frustrated'
   | 'sit_eat'
+  | 'sit_lean_back'
+  | 'sit_stretch'
 
 const POSE_KEY_SET: ReadonlySet<string> = new Set(POSE_KEYS)
 
@@ -347,6 +353,12 @@ function mapActionToClip(poseOrAction: string, opts: ResolveActionClipOptions): 
     case 'eat':
       // Lunch is eaten sitting down; a standing fallback just waits.
       return opts.seated ? 'sit_eat' : 'idle'
+    case 'lean_back':
+      return opts.seated ? 'sit_lean_back' : 'idle'
+    case 'stretch':
+      return opts.seated ? 'sit_stretch' : 'idle'
+    case 'sit_lean_back':
+    case 'sit_stretch':
     case 'sit_eat':
     case 'sit_talk':
     case 'sit_listen':

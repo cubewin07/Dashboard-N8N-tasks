@@ -151,6 +151,18 @@
       "loop": true,
       "duration": 3.0,
       "seated": true
+    },
+    {
+      "clip": "sit_lean_back",
+      "loop": true,
+      "duration": 4.0,
+      "seated": true
+    },
+    {
+      "clip": "sit_stretch",
+      "loop": false,
+      "duration": 2.6,
+      "seated": true
     }
   ]
 }

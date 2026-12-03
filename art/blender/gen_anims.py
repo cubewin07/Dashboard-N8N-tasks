@@ -1,6 +1,6 @@
 """Procedural / keyframed animation library for the shared character rig (P07a-T06).
 
-Authors the 27 clips required by art/CHARACTER-PIPELINE.md §6 using the keyframe DSL
+Authors the 29 clips required by art/CHARACTER-PIPELINE.md §6 using the keyframe DSL
 in art/blender/lib/anim.py, samples at 30 fps, bakes 15 fps keys onto Blender
 Actions + NLA tracks, and exports a skeleton-only GLB (`library`).
 
@@ -191,7 +191,7 @@ def _walk_clip(name, carrying=False):
 
 
 def build_clips():
-    """Return the ordered list of all 27 Clips."""
+    """Return the ordered list of all 29 Clips."""
     clips = []
 
     # 1. idle (3.0 s)
@@ -924,6 +924,60 @@ def build_clips():
             (3.0, {**eat_down, "Head": (12.0, 0.0, 0.0), "RightHand": Hand(pitch=-10.0)}),
         ],
         layers=[Layer("Spine2", 0, 1.0, cycles=1)],
+    ))
+
+    # 28. sit_lean_back (4.0 s) - idle at the desk: reclined, hands laced behind the head, slow breaths.
+    # FK-checked 2026-12-03: hands 1.12 m high, 7 cm behind the head; elbows out 0.32 m each side.
+    clips.append(Clip(
+        name="sit_lean_back",
+        duration=4.0,
+        loop=True,
+        seated=True,
+        base={
+            **_SIT_BASE,
+            "Spine": (-8.0, 0.0, 0.0), "Spine1": (-4.0, 0.0, 0.0), "Neck": (4.0, 0.0, 0.0),
+            "LeftArm": Arm(fwd=138.0, out=38.0, twist=40.0), "LeftForeArm": ForeArm(bend=138.0),
+            "RightArm": Arm(fwd=138.0, out=38.0, twist=40.0), "RightForeArm": ForeArm(bend=138.0),
+        },
+        keys=[
+            (0.0, {"Head": (-6.0, 0.0, 0.0)}),
+            (1.4, {"Head": (-8.0, 0.0, 6.0)}),
+            (2.6, {"Head": (-5.0, 0.0, 4.0)}),
+            (4.0, {"Head": (-6.0, 0.0, 0.0)}),
+        ],
+        layers=[
+            Layer("Spine1", 0, 1.5, cycles=1),
+            Layer("Spine2", 0, 1.2, cycles=1, phase=0.6),
+        ],
+    ))
+
+    # 29. sit_stretch (2.6 s, one-shot) - a long seated stretch: arms up overhead, back arched, arms down.
+    rest_arms = {
+        "LeftArm": Arm(fwd=16.0, out=8.0, twist=12.0), "LeftForeArm": ForeArm(bend=64.0),
+        "RightArm": Arm(fwd=16.0, out=8.0, twist=12.0), "RightForeArm": ForeArm(bend=64.0),
+    }
+    clips.append(Clip(
+        name="sit_stretch",
+        duration=2.6,
+        loop=False,
+        seated=True,
+        base=_SIT_BASE,
+        keys=[
+            (0.0, {**rest_arms, "Spine": (2.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0)}),
+            (0.6, {"Spine": (-2.0, 0.0, 0.0), "Head": (-6.0, 0.0, 0.0),
+                   "LeftArm": Arm(fwd=150.0, out=30.0, twist=10.0), "LeftForeArm": ForeArm(bend=40.0),
+                   "RightArm": Arm(fwd=150.0, out=30.0, twist=10.0), "RightForeArm": ForeArm(bend=40.0)}),
+            (1.1, {"Spine": (-7.0, 0.0, 0.0), "Spine1": (-4.0, 0.0, 0.0), "Head": (-12.0, 0.0, 0.0),
+                   "LeftArm": Arm(fwd=172.0, out=16.0, twist=0.0), "LeftForeArm": ForeArm(bend=8.0),
+                   "RightArm": Arm(fwd=172.0, out=16.0, twist=0.0), "RightForeArm": ForeArm(bend=8.0)}),
+            (1.7, {"Spine": (-8.0, 0.0, 0.0), "Spine1": (-5.0, 0.0, 0.0), "Head": (-12.0, 0.0, 4.0),
+                   "LeftArm": Arm(fwd=174.0, out=14.0, twist=0.0), "LeftForeArm": ForeArm(bend=6.0),
+                   "RightArm": Arm(fwd=174.0, out=14.0, twist=0.0), "RightForeArm": ForeArm(bend=6.0)}),
+            (2.2, {"Spine": (-1.0, 0.0, 0.0), "Head": (-3.0, 0.0, 0.0),
+                   "LeftArm": Arm(fwd=60.0, out=40.0, twist=10.0), "LeftForeArm": ForeArm(bend=80.0),
+                   "RightArm": Arm(fwd=60.0, out=40.0, twist=10.0), "RightForeArm": ForeArm(bend=80.0)}),
+            (2.6, {**rest_arms, "Spine": (2.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0)}),
+        ],
     ))
 
     return clips
