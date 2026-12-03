@@ -15,6 +15,8 @@ export const TUNING = {
   turnRate: 9,
   /** m/s²: a walker eases in and out instead of starting at full speed. */
   walkAccel: 3.2,
+  /** People walk at their own pace: cruise speed × 1 ± this. */
+  gaitSpread: 0.09,
   /** Never crawl slower than this on the last stretch (m/s). */
   walkCreep: 0.45,
   /** Heading error (rad) past which a walker turns almost on the spot first. */

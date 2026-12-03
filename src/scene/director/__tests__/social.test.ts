@@ -3,6 +3,7 @@ import { makeEvent, makeSampleTask } from '@/domain/__fixtures__/builders'
 import type { EmployeeId, HelpId, Iso, ReviewId, TaskId } from '@/domain/primitives'
 import { angleBetween, canBeInterrupted, conversationPose, swivelTowards } from '../social'
 import { TUNING } from '../tuning'
+import { gaitOf } from '../director'
 import idleJson from '@/content/idle-behaviours.json'
 import { parseIdleBehaviours } from '@/domain/visual'
 import { makeWorld, runDirector } from './harness'
@@ -142,6 +143,17 @@ describe('face to face', () => {
 })
 
 describe('walking', () => {
+  it('everyone has their own pace, within ±gaitSpread, stable per person', () => {
+    const ids = ['emp_mai', 'emp_duy', 'emp_thu', 'emp_bao', 'emp_an', 'emp_linh']
+    const g = ids.map(gaitOf)
+    for (const v of g) {
+      expect(v).toBeGreaterThanOrEqual(1 - TUNING.gaitSpread - 1e-9)
+      expect(v).toBeLessThanOrEqual(1 + TUNING.gaitSpread + 1e-9)
+    }
+    expect(new Set(g.map((v) => v.toFixed(3))).size).toBeGreaterThan(3)
+    expect(gaitOf('emp_mai')).toBe(g[0])
+  })
+
   it('eases in from a standstill instead of starting at full speed', () => {
     const w = makeWorld('ease')
     w.run(0.5)

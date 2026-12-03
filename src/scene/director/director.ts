@@ -146,6 +146,8 @@ interface Agent {
   chatLeft: number
   /** Current walking speed (m/s), so a walk eases in and out. */
   speed: number
+  /** This person's own walking pace (× the cruise speed): nobody walks in lockstep. */
+  gait: number
   /** How to take a verdict on their work, once they are at the desk to show it. */
   reaction: { pose: PoseKey; left: number; expiresAt: number } | null
 }
@@ -169,6 +171,12 @@ interface Waiting {
   floorIndex: number
   nearEmployeeId: EmployeeId
   place: SeatPlace
+}
+
+/** A personal pace in [1 - spread, 1 + spread], stable per person. */
+export function gaitOf(id: string): number {
+  const spread = TUNING.gaitSpread
+  return 1 - spread + ((hashString(`gait:${id}`) % 1000) / 999) * 2 * spread
 }
 
 /** Unit vector from the stairs landing into the stairwell (or along `fallback` heading). */
@@ -566,6 +574,7 @@ export class Director {
       sim,
       memory: { ...emptyMemory(), errands: [] },
       rng,
+      gait: gaitOf(id),
       bx: desk.seat.x,
       bz: desk.seat.z,
       offX: 0,
@@ -1686,7 +1695,7 @@ export class Director {
    * the destination and into sharp turns.
    */
   private pace(agent: Agent, path: readonly Vec2[], dt: number): number {
-    const cruise = TUNING.walkSpeed * agent.fast
+    const cruise = TUNING.walkSpeed * agent.fast * agent.gait
     const accel = TUNING.walkAccel * agent.fast
     let target = cruise
     const next = path[agent.pathIndex]
