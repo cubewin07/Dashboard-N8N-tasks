@@ -26,6 +26,7 @@ import {
 } from './assemble'
 import { effectiveLimits, mapBodySliders, type WardrobeLimitMeta } from './bodyMap'
 import { DEFAULT_CATALOG, getCatalogItem, type Catalog, type CatalogItem } from './catalog'
+import { createContactShadows, disposeContactShadows } from './contactShadow'
 import { applyFaceCells, createBlinkState, stepBlink, type BlinkState, type EyeState } from './faceAnim'
 import { generateAppearance } from './generate'
 import { CharacterLodScheduler } from './lod'
@@ -246,6 +247,7 @@ export class CharacterPeople implements PersonVisualSystem {
   private readonly fallbackIndexById = new Map<EmployeeId, number>()
 
   private readonly ringMesh: THREE.InstancedMesh
+  private readonly shadowMesh: THREE.InstancedMesh
   private readonly capacity: number
 
   private readonly slots = new Map<EmployeeId, CharacterSlot>()
@@ -313,6 +315,9 @@ export class CharacterPeople implements PersonVisualSystem {
     this.ringMesh.instanceColor!.setUsage(THREE.DynamicDrawUsage)
     this.ringMesh.raycast = () => {}
     this.object.add(this.ringMesh)
+
+    this.shadowMesh = createContactShadows(this.capacity)
+    this.object.add(this.shadowMesh)
 
     this.lastPx = new Float32Array(this.capacity)
     this.lastPy = new Float32Array(this.capacity)
@@ -444,6 +449,7 @@ export class CharacterPeople implements PersonVisualSystem {
 
     let fallbackCount = 0
     let ringCount = 0
+    let shadowCount = 0
     this.fallbackIndexById.clear()
 
     for (let i = 0; i < n; i += 1) {
@@ -567,6 +573,7 @@ export class CharacterPeople implements PersonVisualSystem {
           onFocusedFloor,
           followed: p.followed,
           selected: p.selected,
+          moving: walking,
         },
         animDt,
       )
@@ -576,6 +583,16 @@ export class CharacterPeople implements PersonVisualSystem {
         setFadeSat(assembled, fade, slot.sat)
         const stepDt = lodStep.shouldUpdate ? lodStep.stepDt : 0
         this.applyAnimation(slot, assembled, p, resolution, stepDt, animDt <= 0)
+      }
+
+      if (lodStep.visible && fade > 0.05) {
+        // Seated people spread a little wider (the chair and the legs).
+        const radius = (p.seated ? 0.95 : 0.8) * scale * (0.55 + 0.45 * fade)
+        TMP_POS.set(p.x, p.y + 0.012, p.z)
+        TMP_SCALE.set(radius, radius, radius)
+        TMP_MATRIX.compose(TMP_POS, FLAT_QUAT, TMP_SCALE)
+        this.shadowMesh.setMatrixAt(shadowCount, TMP_MATRIX)
+        shadowCount += 1
       }
 
       const ringTarget = p.followed ? 1.15 : p.selected ? 1 : p.hovered ? 0.85 : 0
@@ -611,6 +628,8 @@ export class CharacterPeople implements PersonVisualSystem {
     this.fallbackCapsules.sync(this.fallbackInputs, fallbackCount, dt, animDt)
 
     this.ringMesh.count = ringCount
+    this.shadowMesh.count = shadowCount
+    if (shadowCount > 0) this.shadowMesh.instanceMatrix.needsUpdate = true
     if (ringCount > 0) {
       this.ringMesh.instanceMatrix.needsUpdate = true
       if (this.ringMesh.instanceColor) this.ringMesh.instanceColor.needsUpdate = true
@@ -684,6 +703,7 @@ export class CharacterPeople implements PersonVisualSystem {
     this.lodScheduler.reset()
 
     this.fallbackCapsules.dispose()
+    disposeContactShadows(this.shadowMesh)
     this.ringMesh.geometry.dispose()
     ;(this.ringMesh.material as THREE.Material).dispose()
     this.ringMesh.dispose()
@@ -963,10 +983,12 @@ export class CharacterPeople implements PersonVisualSystem {
         return
       }
 
-      assembled.mesh.castShadow = true
+      // The sun's shadow map is cached; a moving body in it would leave a frozen
+      // shadow behind. People are grounded by contact shadows instead.
+      assembled.mesh.castShadow = false
       assembled.mesh.receiveShadow = false
       for (const extra of assembled.extraMeshes) {
-        extra.castShadow = true
+        extra.castShadow = false
         extra.receiveShadow = false
       }
 
