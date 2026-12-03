@@ -1440,6 +1440,18 @@ export class Director {
     // A break interrupted by an errand is not shown as the break.
     agent.sim.idleKey = isLeisureIntent(agent.intent) ? agent.idleKey : null
     agent.sim.emote = this.emoteOf(agent)
+    // In a chat the one without the bubble listens instead of gesturing too.
+    const step = agent.plan[agent.step]
+    if (
+      step?.k === 'hold' &&
+      step.pose === 'talk' &&
+      agent.partnerId !== null &&
+      !this.reducedMotion &&
+      agent.sim.emote === null &&
+      this.hasCompany(agent)
+    ) {
+      agent.sim.pose = 'listen'
+    }
     if (agent.paper) return
     const runtime = this.state?.people[agent.id]
     agent.sim.carrying = heldItemFor(

@@ -3,7 +3,9 @@ import { makeEvent, makeSampleTask } from '@/domain/__fixtures__/builders'
 import type { EmployeeId, HelpId, Iso, ReviewId, TaskId } from '@/domain/primitives'
 import { angleBetween, canBeInterrupted, conversationPose, swivelTowards } from '../social'
 import { TUNING } from '../tuning'
-import { makeWorld } from './harness'
+import idleJson from '@/content/idle-behaviours.json'
+import { parseIdleBehaviours } from '@/domain/visual'
+import { makeWorld, runDirector } from './harness'
 
 const ASKER = 'emp_mai' as EmployeeId // cs floor
 const HELPER = 'emp_duy' as EmployeeId // marketing floor
@@ -156,4 +158,27 @@ describe('walking', () => {
     expect(speeds[0]!).toBeLessThan(0.5)
     expect(Math.max(...speeds)).toBeGreaterThan(speeds[0]!)
   })
+})
+
+describe('idle chats', () => {
+  it('one talks while the partner listens, and they swap', () => {
+    const idle = parseIdleBehaviours(idleJson)
+    let talking = 0
+    let listening = 0
+    runDirector({
+      speed: 30,
+      seed: 'emotes',
+      director: { idle },
+      durationMs: 2 * 3600_000,
+      onTick: (director) => {
+        for (const p of director.people()) {
+          if (p.idleKey !== 'chat_pair') continue
+          if (p.pose === 'talk') talking += 1
+          if (p.pose === 'listen') listening += 1
+        }
+      },
+    })
+    expect(talking).toBeGreaterThan(0)
+    expect(listening).toBeGreaterThan(talking * 0.3)
+  }, 120_000)
 })
