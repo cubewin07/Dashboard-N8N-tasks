@@ -1728,8 +1728,8 @@ export class Director {
       }
       hosting.add(host)
       const speaking = talkTurn(this.visualT, visitor.id, host.id, turnSeconds)
-      visitor.sim.pose = conversationPose(speaking, false)
-      host.sim.pose = conversationPose(!speaking, host.sim.seated)
+      visitor.sim.pose = conversationPose(speaking)
+      host.sim.pose = conversationPose(!speaking)
       visitor.sim.emote = speaking || this.reducedMotion ? 'talk' : null
       host.sim.emote = !speaking || this.reducedMotion ? 'talk' : null
       const towards = headingTo({ x: host.bx, z: host.bz }, { x: visitor.bx, z: visitor.bz }, host.sim.heading)

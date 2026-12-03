@@ -1,6 +1,6 @@
 """Procedural / keyframed animation library for the shared character rig (P07a-T06).
 
-Authors the 21 clips required by art/CHARACTER-PIPELINE.md §6 using the keyframe DSL
+Authors the 26 clips required by art/CHARACTER-PIPELINE.md §6 using the keyframe DSL
 in art/blender/lib/anim.py, samples at 30 fps, bakes 15 fps keys onto Blender
 Actions + NLA tracks, and exports a skeleton-only GLB (`library`).
 
@@ -191,7 +191,7 @@ def _walk_clip(name, carrying=False):
 
 
 def build_clips():
-    """Return the ordered list of all 21 Clips."""
+    """Return the ordered list of all 26 Clips."""
     clips = []
 
     # 1. idle (3.0 s)
@@ -246,10 +246,11 @@ def build_clips():
         "Spine1": (4.0, 0.0, 0.0),
         "Neck": (4.0, 0.0, 0.0),
         "Head": (8.0, 0.0, 0.0),
-        "LeftArm": Arm(fwd=36.0, out=5.0, twist=18.0),
-        "RightArm": Arm(fwd=36.0, out=5.0, twist=18.0),
-        "LeftForeArm": ForeArm(bend=108.0),
-        "RightForeArm": ForeArm(bend=108.0),
+        # FK-checked 2026-12-03: grips at 0.79 m high, 0.42 m forward (was 0.88 m, floating).
+        "LeftArm": Arm(fwd=24.0, out=5.0, twist=10.0),
+        "RightArm": Arm(fwd=24.0, out=5.0, twist=10.0),
+        "LeftForeArm": ForeArm(bend=104.0),
+        "RightForeArm": ForeArm(bend=104.0),
         "LeftHand": Hand(pitch=-18.0),
         "RightHand": Hand(pitch=-18.0),
     }
@@ -450,17 +451,19 @@ def build_clips():
     ))
 
     # 13. sleep_desk (3.0 s, seated, eyes closed) - head resting on folded forearms atop 0.74 m desk
+    # FK-checked 2026-12-03: forearms folded flat on the desk (elbows 0.75 m, wide), hands under
+    # the face at 0.81 m, head resting on them (neck top 0.88 m, 0.34 m forward). Was upright, head at 1.0 m.
     sleep_desk_base = {
         **_SIT_BASE,
-        "Spine": (12.0, 0.0, 0.0),
-        "Spine1": (12.0, 0.0, 0.0),
-        "Spine2": (10.0, 0.0, 0.0),
-        "Neck": (12.0, 0.0, 0.0),
+        "Spine": (24.0, 0.0, 0.0),
+        "Spine1": (24.0, 0.0, 0.0),
+        "Spine2": (19.0, 0.0, 0.0),
+        "Neck": (0.0, 0.0, 0.0),
         "Head": (16.0, 0.0, 14.0),
-        "LeftArm": Arm(fwd=72.0, out=12.0, twist=42.0),
-        "RightArm": Arm(fwd=72.0, out=12.0, twist=42.0),
-        "LeftForeArm": ForeArm(bend=94.0),
-        "RightForeArm": ForeArm(bend=94.0),
+        "LeftArm": Arm(fwd=122.0, out=60.0, twist=64.0),
+        "RightArm": Arm(fwd=122.0, out=60.0, twist=64.0),
+        "LeftForeArm": ForeArm(bend=142.0),
+        "RightForeArm": ForeArm(bend=142.0),
     }
     clips.append(Clip(
         name="sleep_desk",
@@ -470,9 +473,9 @@ def build_clips():
         eyes="closed",
         base=sleep_desk_base,
         keys=[
-            (0.0, {"Spine1": (12.0, 0.0, 0.0)}),
-            (1.5, {"Spine1": (10.0, 0.0, 0.0)}),
-            (3.0, {"Spine1": (12.0, 0.0, 0.0)}),
+            (0.0, {"Spine1": (24.0, 0.0, 0.0)}),
+            (1.5, {"Spine1": (22.5, 0.0, 0.0)}),
+            (3.0, {"Spine1": (24.0, 0.0, 0.0)}),
         ],
         layers=[
             Layer("Spine2", 0, -1.2, cycles=1),
@@ -523,12 +526,13 @@ def build_clips():
         "Spine1": (-4.0, 0.0, 0.0),
         "Neck": (6.0, 0.0, 0.0),
         "Head": (4.0, 0.0, 0.0),
-        "LeftUpLeg": (-76.0, 0.0, 7.0),
-        "RightUpLeg": (-76.0, 0.0, -7.0),
-        "LeftLeg": (74.0, 0.0, 0.0),
-        "RightLeg": (74.0, 0.0, 0.0),
-        "LeftFoot": (10.0, 0.0, 0.0),
-        "RightFoot": (10.0, 0.0, 0.0),
+        # Feet flat on the floor (toes were 7 cm below it).
+        "LeftUpLeg": (-84.0, 0.0, 7.0),
+        "RightUpLeg": (-84.0, 0.0, -7.0),
+        "LeftLeg": (79.0, 0.0, 0.0),
+        "RightLeg": (79.0, 0.0, 0.0),
+        "LeftFoot": (12.0, 0.0, 0.0),
+        "RightFoot": (12.0, 0.0, 0.0),
         "LeftArm": Arm(fwd=20.0, out=10.0, twist=22.0),
         "LeftForeArm": ForeArm(bend=68.0),
         "RightArm": Arm(fwd=8.0, out=32.0, twist=0.0),
@@ -762,6 +766,129 @@ def build_clips():
                 "RightArm": Arm(fwd=2.0, out=6.0, twist=4.0), "RightForeArm": ForeArm(bend=16.0),
             }),
         ],
+    ))
+
+    # ── Face-to-face and reactions (2026-12-03) ──────────────────────────
+
+    # 22. sit_talk (2.4 s) - talking from the chair: one hand gestures, head follows the words
+    sit_talk_base = {
+        **_SIT_BASE,
+        "Spine": (3.0, 0.0, 0.0),
+        # Resting hand on the desk edge: 0.78 m high, 0.37 m forward.
+        "LeftArm": Arm(fwd=12.0, out=8.0, twist=10.0),
+        "LeftForeArm": ForeArm(bend=100.0),
+    }
+    clips.append(Clip(
+        name="sit_talk",
+        duration=2.4,
+        loop=True,
+        seated=True,
+        base=sit_talk_base,
+        keys=[
+            (0.0, {"Head": (0.0, 0.0, 3.0), "Spine1": (0.0, 0.0, 0.0),
+                   "RightArm": Arm(fwd=12.0, out=8.0, twist=10.0), "RightForeArm": ForeArm(bend=100.0)}),
+            (0.6, {"Head": (-3.0, 2.0, -3.0), "Spine1": (2.0, 0.0, 3.0),
+                   "RightArm": Arm(fwd=24.0, out=22.0, twist=10.0), "RightForeArm": ForeArm(bend=112.0, yaw=-10.0)}),
+            (1.2, {"Head": (3.0, 0.0, 2.0), "Spine1": (1.0, 0.0, -1.0),
+                   "RightArm": Arm(fwd=16.0, out=12.0, twist=12.0), "RightForeArm": ForeArm(bend=104.0, yaw=8.0)}),
+            (1.8, {"Head": (-2.0, -2.0, 5.0), "Spine1": (2.0, 0.0, 2.0),
+                   "RightArm": Arm(fwd=28.0, out=18.0, twist=8.0), "RightForeArm": ForeArm(bend=116.0, yaw=-6.0)}),
+            (2.4, {"Head": (0.0, 0.0, 3.0), "Spine1": (0.0, 0.0, 0.0),
+                   "RightArm": Arm(fwd=12.0, out=8.0, twist=10.0), "RightForeArm": ForeArm(bend=100.0)}),
+        ],
+        layers=[Layer("Spine2", 0, 1.0, cycles=2)],
+    ))
+
+    # 23. sit_listen (3.0 s) - leaning in slightly, two small nods
+    clips.append(Clip(
+        name="sit_listen",
+        duration=3.0,
+        loop=True,
+        seated=True,
+        base={**_SIT_BASE, "Spine": (6.0, 0.0, 0.0), "Spine1": (3.0, 0.0, 0.0)},
+        keys=[
+            (0.0, {"Head": (2.0, 0.0, 0.0)}),
+            (0.5, {"Head": (9.0, 0.0, 1.0)}),
+            (0.9, {"Head": (2.0, 0.0, 0.0)}),
+            (1.3, {"Head": (8.0, 0.0, -1.0)}),
+            (1.8, {"Head": (1.0, 2.0, 3.0)}),
+            (3.0, {"Head": (2.0, 0.0, 0.0)}),
+        ],
+        layers=[Layer("Spine2", 0, 1.0, cycles=1)],
+    ))
+
+    # 24. listen (3.0 s) - standing, hands loosely together in front, nodding, weight shift
+    clips.append(Clip(
+        name="listen",
+        duration=3.0,
+        loop=True,
+        base={
+            # Hands loosely together at the belly: 0.90 m high, 0.21 m forward.
+            "LeftArm": Arm(fwd=0.0, out=4.0, twist=40.0), "LeftForeArm": ForeArm(bend=56.0),
+            "RightArm": Arm(fwd=0.0, out=4.0, twist=40.0), "RightForeArm": ForeArm(bend=56.0),
+        },
+        keys=[
+            (0.0, {"Hips": (0.0, 1.5, -2.0), "Head": (2.0, 0.0, 0.0)}),
+            (0.5, {"Hips": (0.0, 1.5, -2.0), "Head": (9.0, 0.0, 1.0)}),
+            (0.9, {"Hips": (0.0, 1.0, -1.0), "Head": (2.0, 0.0, 0.0)}),
+            (1.4, {"Hips": (0.0, -0.5, 1.0), "Head": (8.0, 0.0, -1.0)}),
+            (2.1, {"Hips": (0.0, -1.5, 2.0), "Head": (0.0, 2.0, 3.0)}),
+            (3.0, {"Hips": (0.0, 1.5, -2.0), "Head": (2.0, 0.0, 0.0)}),
+        ],
+        layers=[Layer("Spine1", 0, 1.0, cycles=1)],
+    ))
+
+    # 25. sit_pleased (1.8 s, one-shot, eyes="happy") - lean back, small two-handed fist pump
+    clips.append(Clip(
+        name="sit_pleased",
+        duration=1.8,
+        loop=False,
+        seated=True,
+        eyes="happy",
+        base=_SIT_BASE,
+        keys=[
+            (0.0, {"Spine": (2.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0),
+                   "LeftArm": Arm(fwd=16.0, out=8.0, twist=12.0), "LeftForeArm": ForeArm(bend=64.0),
+                   "RightArm": Arm(fwd=16.0, out=8.0, twist=12.0), "RightForeArm": ForeArm(bend=64.0)}),
+            (0.35, {"Spine": (-6.0, 0.0, 0.0), "Head": (-10.0, 0.0, 0.0),
+                    "LeftArm": Arm(fwd=30.0, out=20.0, twist=20.0), "LeftForeArm": ForeArm(bend=128.0),
+                    "RightArm": Arm(fwd=30.0, out=20.0, twist=20.0), "RightForeArm": ForeArm(bend=128.0)}),
+            (0.6, {"Spine": (-4.0, 0.0, 0.0), "Head": (-6.0, 0.0, 0.0),
+                   "LeftArm": Arm(fwd=26.0, out=16.0, twist=20.0), "LeftForeArm": ForeArm(bend=112.0),
+                   "RightArm": Arm(fwd=26.0, out=16.0, twist=20.0), "RightForeArm": ForeArm(bend=112.0)}),
+            (0.85, {"Spine": (-6.0, 0.0, 0.0), "Head": (-10.0, 0.0, 0.0),
+                    "LeftArm": Arm(fwd=30.0, out=20.0, twist=20.0), "LeftForeArm": ForeArm(bend=128.0),
+                    "RightArm": Arm(fwd=30.0, out=20.0, twist=20.0), "RightForeArm": ForeArm(bend=128.0)}),
+            (1.3, {"Spine": (0.0, 0.0, 0.0), "Head": (-3.0, 0.0, 0.0),
+                   "LeftArm": Arm(fwd=18.0, out=10.0, twist=14.0), "LeftForeArm": ForeArm(bend=72.0),
+                   "RightArm": Arm(fwd=18.0, out=10.0, twist=14.0), "RightForeArm": ForeArm(bend=72.0)}),
+            (1.8, {"Spine": (2.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0),
+                   "LeftArm": Arm(fwd=16.0, out=8.0, twist=12.0), "LeftForeArm": ForeArm(bend=64.0),
+                   "RightArm": Arm(fwd=16.0, out=8.0, twist=12.0), "RightForeArm": ForeArm(bend=64.0)}),
+        ],
+    ))
+
+    # 26. sit_frustrated (3.0 s) - elbows forward, hands to the head, slow head shake (blocked, rejected)
+    clips.append(Clip(
+        name="sit_frustrated",
+        duration=3.0,
+        loop=True,
+        seated=True,
+        base={
+            **_SIT_BASE,
+            "Spine": (14.0, 0.0, 0.0), "Spine1": (8.0, 0.0, 0.0), "Neck": (6.0, 0.0, 0.0),
+            # Hands at the temples (1.11 m, 0.20 m forward), elbows over the desk.
+            "LeftArm": Arm(fwd=94.0, out=20.0, twist=14.0), "LeftForeArm": ForeArm(bend=140.0),
+            "RightArm": Arm(fwd=94.0, out=20.0, twist=14.0), "RightForeArm": ForeArm(bend=140.0),
+        },
+        keys=[
+            (0.0, {"Head": (16.0, 0.0, 0.0)}),
+            (0.8, {"Head": (18.0, 0.0, 10.0)}),
+            (1.6, {"Head": (18.0, 0.0, -10.0)}),
+            (2.3, {"Head": (14.0, 0.0, 3.0)}),
+            (3.0, {"Head": (16.0, 0.0, 0.0)}),
+        ],
+        layers=[Layer("Spine2", 0, 1.5, cycles=1)],
     ))
 
     return clips

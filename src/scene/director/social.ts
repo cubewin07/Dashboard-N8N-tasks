@@ -21,10 +21,9 @@ export function swivelTowards(deskHeading: number, toVisitor: number, maxSwivel:
   return deskHeading + Math.max(-maxSwivel, Math.min(maxSwivel, diff))
 }
 
-/** The pose of one side of a conversation. Seated listeners stay on their seat. */
-export function conversationPose(speaking: boolean, seated: boolean): PoseKey {
-  if (speaking) return 'talk'
-  return seated ? 'wait_seat' : 'listen'
+/** The pose of one side of a conversation (the renderer seats it when the body is seated). */
+export function conversationPose(speaking: boolean): PoseKey {
+  return speaking ? 'talk' : 'listen'
 }
 
 /** Someone asleep or in the middle of a game is left alone. */

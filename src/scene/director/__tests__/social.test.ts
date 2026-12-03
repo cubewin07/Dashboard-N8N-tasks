@@ -32,9 +32,8 @@ describe('social rules', () => {
   })
 
   it('seated listeners stay seated; sleepers and players are left alone', () => {
-    expect(conversationPose(true, true)).toBe('talk')
-    expect(conversationPose(false, true)).toBe('wait_seat')
-    expect(conversationPose(false, false)).toBe('listen')
+    expect(conversationPose(true)).toBe('talk')
+    expect(conversationPose(false)).toBe('listen')
     expect(canBeInterrupted('sit_work')).toBe(true)
     expect(canBeInterrupted('nap_desk')).toBe(false)
     expect(canBeInterrupted('play_pingpong')).toBe(false)
@@ -82,7 +81,7 @@ describe('face to face', () => {
     })
     expect(met).toBeGreaterThan(0)
     // The helper talks back from the chair and never stands up to do it.
-    expect([...poses.helper].some((p) => p === 'talk' || p === 'wait_seat')).toBe(true)
+    expect([...poses.helper].some((p) => p === 'talk' || p === 'listen')).toBe(true)
     expect(w.director.person(HELPER)!.seated).toBe(true)
 
     w.emit((seq, at, id) =>

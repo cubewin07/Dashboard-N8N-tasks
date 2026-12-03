@@ -87,6 +87,18 @@ export const CLIP_META: Readonly<Record<string, AnimClipMeta>> = {
   elevator_wait: { clip: 'elevator_wait', loop: true, duration: 3.0 },
   celebrate: { clip: 'celebrate', loop: false, duration: 1.8, eyes: 'happy' },
   frustrated: { clip: 'frustrated', loop: false, duration: 2.0 },
+  sit_talk: { clip: 'sit_talk', loop: true, duration: 2.4, seated: true, seatHeight: CHAIR_SEAT_HEIGHT },
+  sit_listen: { clip: 'sit_listen', loop: true, duration: 3.0, seated: true, seatHeight: CHAIR_SEAT_HEIGHT },
+  listen: { clip: 'listen', loop: true, duration: 3.0 },
+  sit_pleased: {
+    clip: 'sit_pleased',
+    loop: false,
+    duration: 1.8,
+    seated: true,
+    eyes: 'happy',
+    seatHeight: CHAIR_SEAT_HEIGHT,
+  },
+  sit_frustrated: { clip: 'sit_frustrated', loop: true, duration: 3.0, seated: true, seatHeight: CHAIR_SEAT_HEIGHT },
 }
 
 const SEAT_HEIGHT_BY_CLIP: Readonly<Record<string, number>> = {
@@ -95,11 +107,15 @@ const SEAT_HEIGHT_BY_CLIP: Readonly<Record<string, number>> = {
   sit_read: CHAIR_SEAT_HEIGHT,
   sit_phone: CHAIR_SEAT_HEIGHT,
   sleep_desk: CHAIR_SEAT_HEIGHT,
+  sit_talk: CHAIR_SEAT_HEIGHT,
+  sit_listen: CHAIR_SEAT_HEIGHT,
+  sit_pleased: CHAIR_SEAT_HEIGHT,
+  sit_frustrated: CHAIR_SEAT_HEIGHT,
   sofa_sit: SOFA_SEAT_HEIGHT,
   sleep_bed: BED_MATTRESS_HEIGHT,
 }
 
-const ONE_SHOT_CLIPS = new Set<string>(['wave', 'celebrate', 'frustrated'])
+const ONE_SHOT_CLIPS = new Set<string>(['wave', 'celebrate', 'frustrated', 'sit_pleased'])
 const warnedUnknownActions = new Set<string>()
 
 let libraryPromise: Promise<AnimLibraryData> | null = null
@@ -241,6 +257,10 @@ export type KnownActionKey =
   | 'celebrate'
   | 'blocked'
   | 'frustrated'
+  | 'sit_talk'
+  | 'sit_listen'
+  | 'sit_pleased'
+  | 'sit_frustrated'
 
 const POSE_KEY_SET: ReadonlySet<string> = new Set(POSE_KEYS)
 
@@ -251,8 +271,9 @@ function mapActionToClip(poseOrAction: string, opts: ResolveActionClipOptions): 
       return pickStandVariant(opts.personSeed)
     case 'idle':
     case 'wait_stand':
-    case 'listen':
       return 'idle'
+    case 'listen':
+      return opts.seated ? 'sit_listen' : 'listen'
     case 'walk':
       return opts.carrying ? 'carry_walk' : 'walk'
     case 'carry_walk':
@@ -277,7 +298,8 @@ function mapActionToClip(poseOrAction: string, opts: ResolveActionClipOptions): 
     case 'sit_phone':
       return 'sit_phone'
     case 'talk':
-      return pickTalkVariant(opts.personSeed)
+      // Seated people talk from the chair; they never pop up into a standing clip.
+      return opts.seated ? 'sit_talk' : pickTalkVariant(opts.personSeed)
     case 'stand_talk_a':
       return 'stand_talk_a'
     case 'stand_talk_b':
@@ -309,14 +331,19 @@ function mapActionToClip(poseOrAction: string, opts: ResolveActionClipOptions): 
       return 'karaoke'
     case 'greet':
     case 'wave':
-      return 'wave'
+      return opts.seated ? 'sit_talk' : 'wave'
     case 'done':
     case 'celebrate':
-      return 'celebrate'
+      return opts.seated ? 'sit_pleased' : 'celebrate'
     case 'stuck':
     case 'blocked':
     case 'frustrated':
-      return 'frustrated'
+      return opts.seated ? 'sit_frustrated' : 'frustrated'
+    case 'sit_talk':
+    case 'sit_listen':
+    case 'sit_pleased':
+    case 'sit_frustrated':
+      return poseOrAction
     default: {
       if (import.meta.env?.DEV && !warnedUnknownActions.has(poseOrAction) && !POSE_KEY_SET.has(poseOrAction)) {
         warnedUnknownActions.add(poseOrAction)
