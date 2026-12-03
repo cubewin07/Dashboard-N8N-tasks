@@ -12,6 +12,7 @@ export type HeldPropKind =
   | 'cup'
   | 'mic'
   | 'paddle'
+  | 'bowl'
 
 export const HELD_PROP_MODELS: Readonly<Record<HeldPropKind, string>> = {
   document: 'models/props/held_document_01.glb',
@@ -23,6 +24,7 @@ export const HELD_PROP_MODELS: Readonly<Record<HeldPropKind, string>> = {
   cup: 'models/props/held_cup_01.glb',
   mic: 'models/props/held_mic_01.glb',
   paddle: 'models/props/held_paddle_01.glb',
+  bowl: 'models/props/held_bowl_01.glb',
 }
 
 export interface HeldPropDeps {
@@ -74,9 +76,9 @@ export function isHeldPropKind(kind: string): kind is HeldPropKind {
 
 /**
  * Determine which held prop (if any) should be attached to `Attach_HandR`.
- * Hides `laptop`, `document`, and `phone` when seated at a desk-surface clip
- * (`sit_type`, `sit_read`, `sit_phone`, `sleep_desk`, `sit_work`, `nap_desk`, `review`)
- * so the carried item does not clip through the desk.
+ * Reading shows the paper and a call shows the phone, whatever was carried in.
+ * Otherwise `laptop`, `document` and `phone` are hidden at the other desk clips
+ * (typing, napping) so the carried item does not clip through the desk.
  */
 export function resolveHeldProp(
   poseOrClip: string,
@@ -87,6 +89,11 @@ export function resolveHeldProp(
   if (poseOrClip === 'karaoke') return 'mic'
   if (poseOrClip === 'coffee' || poseOrClip === 'coffee_drink' || poseOrClip === 'drink') return 'cup'
   if (poseOrClip === 'tea') return seated ? null : 'cup'
+  // Eating: the bowl is in the left hand and the right hand goes to the mouth empty.
+  if (poseOrClip === 'sit_eat' || poseOrClip === 'eat') return null
+  // The seated clips that are about a thing in the hand show that thing.
+  if (seated && poseOrClip === 'sit_read') return 'document'
+  if (seated && poseOrClip === 'sit_phone') return 'phone'
 
   if (!carrying) return null
   if (SLEEP_CLIPS.has(poseOrClip)) return null
@@ -94,6 +101,14 @@ export function resolveHeldProp(
     return null
   }
   return isHeldPropKind(carrying) ? carrying : null
+}
+
+/**
+ * The prop in the LEFT hand (`Attach_HandL`), if any: only the lunch bowl.
+ * One left-hand prop at most keeps it to one extra draw call per person.
+ */
+export function resolveOffHandProp(poseOrClip: string, seated: boolean): HeldPropKind | null {
+  return seated && (poseOrClip === 'sit_eat' || poseOrClip === 'eat') ? 'bowl' : null
 }
 
 /** Load and cache a held-prop GLB scene by kind. */

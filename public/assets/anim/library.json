@@ -115,6 +115,42 @@
       "clip": "frustrated",
       "loop": false,
       "duration": 2.0
+    },
+    {
+      "clip": "sit_talk",
+      "loop": true,
+      "duration": 2.4,
+      "seated": true
+    },
+    {
+      "clip": "sit_listen",
+      "loop": true,
+      "duration": 3.0,
+      "seated": true
+    },
+    {
+      "clip": "listen",
+      "loop": true,
+      "duration": 3.0
+    },
+    {
+      "clip": "sit_pleased",
+      "loop": false,
+      "duration": 1.8,
+      "seated": true,
+      "eyes": "happy"
+    },
+    {
+      "clip": "sit_frustrated",
+      "loop": true,
+      "duration": 3.0,
+      "seated": true
+    },
+    {
+      "clip": "sit_eat",
+      "loop": true,
+      "duration": 3.0,
+      "seated": true
     }
   ]
 }

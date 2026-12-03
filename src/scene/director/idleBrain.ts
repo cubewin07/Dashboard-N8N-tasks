@@ -5,7 +5,7 @@ import type { PersonActivity } from '@/domain/work'
 import type { BuildingLayout, FloorLayout } from '@/scene/layout'
 import type { Vec2 } from '@/scene/nav/types'
 import type { Intent } from './intents'
-import { toPoseKey, type PoseKey } from './poses'
+import { isSeatedPose, toPoseKey, type PoseKey } from './poses'
 import { makeRng, type Rng } from './rng'
 import { SlotLedger } from './slots'
 import { approachOf, stationFor } from './stations'
@@ -428,7 +428,8 @@ export function chooseIdle(person: IdlePerson, world: IdleWorld): IdleDecision {
 
   if (!pick.floor || !pick.slot) {
     // Lunch / night with no free bed or sofa: a nap at the desk, never a bed pose on a chair.
-    const nap = pose === 'nap_desk' || isCalendarOption(o)
+    // A seated calendar option (lunch at the desk) stays what it is.
+    const nap = pose === 'nap_desk' || (isCalendarOption(o) && !isSeatedPose(pose))
     const intent: Intent = nap ? { kind: 'NapAtDesk' } : { kind: 'IdleAtDesk', pose }
     return { key: o.key, intent, emote, dwellSimMinutes, partnerId: null, pose: nap ? 'nap_desk' : pose, spot: null }
   }

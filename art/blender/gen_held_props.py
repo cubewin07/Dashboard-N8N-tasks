@@ -100,5 +100,17 @@ def held_paddle_01(m):
     m.cyl(0.08, 0.004, at=(0, 0.12, 0), sw="wood_pine_2", seg=10, axis="z", center=True, scale=(1, 1.06))
 
 
+@held
+def held_bowl_01(m):
+    """A rice bowl (chén) with a blue rim, carried on the LEFT palm at lunch.
+    Same grip-point origin as the other held props; the character code hangs it
+    on `Attach_HandL` instead of the right hand."""
+    # Built along +Z: in `sit_eat` the palm-up hand's +Z is the world vertical (checked in three.js).
+    m.cyl(0.03, 0.008, at=(0, 0, 0.004), sw="c_white_shade", seg=10, axis="z")
+    m.cyl(0.034, 0.05, at=(0, 0, 0.01), sw="c_white", seg=10, r2=0.058, axis="z")
+    m.cyl(0.0565, 0.008, at=(0, 0, 0.052), sw="c_blue", seg=10, r2=0.0595, axis="z")
+    m.sphere(0.052, at=(0, 0, 0.058), sw="paper_white", sub=1, scale=(1, 1, 0.32))
+
+
 if __name__ == "__main__":
     run(__file__)

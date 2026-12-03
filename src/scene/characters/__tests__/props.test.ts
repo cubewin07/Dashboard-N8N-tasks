@@ -9,6 +9,7 @@ import {
   loadHeldProp,
   registerHeldPropModel,
   resolveHeldProp,
+  resolveOffHandProp,
   syncHeldProp,
 } from '../props'
 
@@ -83,9 +84,12 @@ describe('props', () => {
     for (const kind of ['laptop', 'document', 'phone']) {
       expect(resolveHeldProp('walk', kind, false)).toBe(kind)
       expect(resolveHeldProp('sit_idle', kind, true)).toBe(kind)
-      for (const clip of ['sit_type', 'sit_read', 'sit_phone', 'sleep_desk', 'sit_work', 'nap_desk']) {
+      for (const clip of ['sit_type', 'sleep_desk', 'sit_work', 'nap_desk']) {
         expect(resolveHeldProp(clip, kind, true)).toBeNull()
       }
+      // Reading and calling show what they are about.
+      expect(resolveHeldProp('sit_read', kind, true)).toBe('document')
+      expect(resolveHeldProp('sit_phone', kind, true)).toBe('phone')
       // When not seated, desk-named clips do not hide the carried prop.
       expect(resolveHeldProp('sit_read', kind, false)).toBe(kind)
     }
@@ -100,6 +104,8 @@ describe('props', () => {
     expect(resolveHeldProp('coffee', null, false)).toBe('cup')
     expect(resolveHeldProp('tea', null, false)).toBe('cup')
     expect(resolveHeldProp('tea', null, true)).toBeNull()
+    expect(resolveHeldProp('sit_phone', null, true)).toBe('phone')
+    expect(resolveHeldProp('sit_read', null, true)).toBe('document')
   })
 
   it('attaches prop to propRoot and follows Attach_HandR world transform after skeleton pose update', () => {
@@ -178,5 +184,14 @@ describe('props', () => {
     expect(a).toBe(b)
     expect(loadAsync).toHaveBeenCalledTimes(1)
     expect(loadAsync).toHaveBeenCalledWith('/assets/models/props/held_cup_01.glb')
+  })
+})
+
+describe('lunch bowl (2026-12-03)', () => {
+  it('the bowl rides on the left hand only while eating seated; the right hand is free', () => {
+    expect(resolveOffHandProp('sit_eat', true)).toBe('bowl')
+    expect(resolveOffHandProp('eat', false)).toBeNull()
+    expect(resolveOffHandProp('sit_type', true)).toBeNull()
+    expect(resolveHeldProp('sit_eat', 'document', true)).toBeNull()
   })
 })
