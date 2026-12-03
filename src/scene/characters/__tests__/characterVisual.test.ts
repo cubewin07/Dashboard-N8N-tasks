@@ -60,6 +60,17 @@ function makeTestClip(name: string, duration = 1.0): THREE.AnimationClip {
   return new THREE.AnimationClip(name, duration, [track])
 }
 
+/** The renderer's per-person state, read for assertions only. */
+interface SlotProbe {
+  mixer: THREE.AnimationMixer | null
+  currentClip: string | null
+  currentAction: THREE.AnimationAction | null
+}
+
+function slotOf(system: CharacterPeople, id: string): SlotProbe {
+  return (system as unknown as { slots: Map<string, SlotProbe> }).slots.get(id)!
+}
+
 describe('CharacterVisual / CharacterPeople (P07b-T09, T13)', () => {
   let bodyScene: THREE.Group
   let topScene: THREE.Group
@@ -351,6 +362,28 @@ describe('CharacterVisual / CharacterPeople (P07b-T09, T13)', () => {
     system.dispose()
     expect(customDisposeCount).toBe(51)
     expect(activeGeometries.size).toBe(0)
+  })
+
+  it('pause: animDt 0 freezes the mixer but still poses a newly chosen clip', async () => {
+    const system = new CharacterPeople(makeTestDeps())
+    const input = makeInput('emp_pause')
+    system.sync([input], 1, 1 / 60)
+    await flushPromises()
+    for (let f = 0; f < 10; f += 1) system.sync([input], 1, 1 / 60)
+    const slot = slotOf(system, 'emp_pause')
+    const frozenAt = slot.mixer!.time
+    expect(frozenAt).toBeGreaterThan(0)
+
+    for (let f = 0; f < 30; f += 1) system.sync([input], 1, 1 / 60, 0)
+    expect(slot.mixer!.time).toBe(frozenAt)
+
+    input.pose = 'sit_work'
+    input.seated = true
+    system.sync([input], 1, 1 / 60, 0)
+    expect(slot.currentClip).toBe('sit_type')
+    expect(slot.currentAction!.getEffectiveWeight()).toBe(1)
+    expect(slot.mixer!.time).toBe(frozenAt)
+    system.dispose()
   })
 
   it('T09/R3/R8: applies seated seatYOffset, camera frustum culling, and hidden floor 0 Hz LOD', async () => {

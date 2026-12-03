@@ -101,6 +101,8 @@ interface CharacterSlot {
   currentClip: string | null
   currentAction: THREE.AnimationAction | null
   oneShotClip: string | null
+  /** False until the mixer has written a pose at least once (bind pose otherwise). */
+  posed: boolean
   blink: BlinkState
   lastEyeState: EyeState | null
   fade: number
@@ -385,14 +387,18 @@ export class CharacterPeople implements PersonVisualSystem {
     this.fallbackCapsules.setReducedMotion(reduced)
   }
 
-  sync(inputs: readonly PersonVisualInput[], count: number, dt: number): void {
+  /**
+   * `dt` is real time (fades and selection rings keep easing while the office
+   * is paused); `animDt` is animation time, 0 while paused so poses freeze.
+   */
+  sync(inputs: readonly PersonVisualInput[], count: number, dt: number, animDt: number = dt): void {
     if (this.disposed) return
 
     this.ensurePreloaded()
 
     const n = Math.min(count, this.capacity)
     this.frame += 1
-    this.time += dt
+    this.time += animDt
     this.lodScheduler.beginFrame()
 
     const fadeStep = dt > 0 ? 1 - Math.exp(-9 * dt) : 1
@@ -468,7 +474,7 @@ export class CharacterPeople implements PersonVisualSystem {
         this.lodScheduler.step(
           p.id,
           { distance: Infinity, opacity: 0, inFrustum: false, visible: false },
-          dt,
+          animDt,
         )
         this.lastTop[i] = RIG_DEFAULT_TOP * scale
         continue
@@ -497,13 +503,14 @@ export class CharacterPeople implements PersonVisualSystem {
           followed: p.followed,
           selected: p.selected,
         },
-        dt,
+        animDt,
       )
 
       slot.wrapper.visible = lodStep.visible
       if (lodStep.visible) {
         setFadeSat(assembled, fade, slot.sat)
-        this.applyAnimation(slot, assembled, p, resolution, lodStep.shouldUpdate ? lodStep.stepDt : 0)
+        const stepDt = lodStep.shouldUpdate ? lodStep.stepDt : 0
+        this.applyAnimation(slot, assembled, p, resolution, stepDt, animDt <= 0)
       }
 
       const ringTarget = p.followed ? 1.15 : p.selected ? 1 : p.hovered ? 0.85 : 0
@@ -536,7 +543,7 @@ export class CharacterPeople implements PersonVisualSystem {
     this.lastCount = n
     this.lastIds.length = n
 
-    this.fallbackCapsules.sync(this.fallbackInputs, fallbackCount, dt)
+    this.fallbackCapsules.sync(this.fallbackInputs, fallbackCount, dt, animDt)
 
     this.ringMesh.count = ringCount
     if (ringCount > 0) {
@@ -544,7 +551,7 @@ export class CharacterPeople implements PersonVisualSystem {
       if (this.ringMesh.instanceColor) this.ringMesh.instanceColor.needsUpdate = true
     }
 
-    this.recordMixerRate(dt, this.lodScheduler.updatesThisFrame)
+    this.recordMixerRate(animDt, this.lodScheduler.updatesThisFrame)
     this.processQueue()
 
     if (this.frame % 120 === 0) {
@@ -653,6 +660,7 @@ export class CharacterPeople implements PersonVisualSystem {
       currentClip: null,
       currentAction: null,
       oneShotClip: null,
+      posed: false,
       blink: createBlinkState(id),
       lastEyeState: null,
       fade: 1,
@@ -690,6 +698,7 @@ export class CharacterPeople implements PersonVisualSystem {
     slot.currentAction = null
     slot.currentClip = null
     slot.oneShotClip = null
+    slot.posed = false
     slot.lastEyeState = null
     this.totalDisposedCount += 1
   }
@@ -921,7 +930,9 @@ export class CharacterPeople implements PersonVisualSystem {
     input: PersonVisualInput,
     resolution: ActionClipResolution,
     stepDt: number,
+    paused: boolean,
   ): void {
+    let switched = false
     const mixer = slot.mixer
     const clips = this.animClips
 
@@ -956,6 +967,12 @@ export class CharacterPeople implements PersonVisualSystem {
 
         const effectiveTimeScale = this.motion === 0 ? 0 : resolution.timeScale
         if (slot.currentClip !== targetName) {
+          switched = true
+          // Paused: a crossfade could not advance, so cut straight to the new pose.
+          if (paused) {
+            mixer.stopAllAction()
+            slot.currentAction = null
+          }
           if (resolution.loop) {
             action.setLoop(THREE.LoopRepeat, Infinity)
             action.clampWhenFinished = false
@@ -978,14 +995,16 @@ export class CharacterPeople implements PersonVisualSystem {
           action.setEffectiveTimeScale(effectiveTimeScale)
         }
 
-        if (stepDt > 0) {
+        // Never leave anybody in the bind pose, even while paused.
+        if (stepDt > 0 || !slot.posed || (paused && switched)) {
           mixer.update(stepDt)
           assembled.mesh.updateMatrixWorld(true)
+          slot.posed = true
         }
       }
     }
 
-    if (stepDt > 0 || slot.lastEyeState === null) {
+    if (stepDt > 0 || switched || slot.lastEyeState === null) {
       const eyeState = stepBlink(slot.blink, stepDt, {
         eyesOverride: resolution.eyes,
       })
