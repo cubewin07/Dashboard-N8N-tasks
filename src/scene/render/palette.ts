@@ -46,6 +46,8 @@ export const SCENE_PALETTE = {
   skyBg: '#e2e8f0',
   groundDisc: new THREE.Color('#cbd5e1'),
   groundRing: new THREE.Color('#94a3b8'),
+  /** P12: land beyond the plaza (fades into the horizon haze). */
+  groundLawn: new THREE.Color('#c9d8c2'),
   slabStandard: new THREE.Color('#f8fafc'),
   slabEdge: new THREE.Color('#cbd5e1'),
   slabBossWood: new THREE.Color('#78350f'),
@@ -93,6 +95,8 @@ export const SCENE_PALETTE = {
     },
     label: '#0f172a',
     labelOutline: '#ffffff',
+    /** P12: soft contact shadow under each person (slate, not pure black). */
+    contactShadow: new THREE.Color('#1e293b'),
   },
   elevator: {
     carFloor: new THREE.Color('#475569'),

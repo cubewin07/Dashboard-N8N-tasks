@@ -19,6 +19,7 @@ import type { BuildingLayout } from '@/scene/layout'
 import { CharacterPeople, resolveCharacterMode } from '@/scene/characters/CharacterVisual'
 import { bindSavedAppearances } from '@/scene/characters/appearanceSync'
 import { CapsulePeople } from './CapsulePeople'
+import { ContactShadows } from './ContactShadows'
 import { toWorldX, toWorldZ } from './coords'
 import { ElevatorCars } from './ElevatorCars'
 import { LocomotionTracker, type LocomotionTarget } from './locomotion'
@@ -142,6 +143,7 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
   const characterPeopleRef = useRef<CharacterPeople | null>(null)
   const carsRef = useRef<ElevatorCars | null>(null)
   const indicatorsRef = useRef<PersonIndicators | null>(null)
+  const shadowsRef = useRef<ContactShadows | null>(null)
   const namesRef = useRef<NameLabelsHandle | null>(null)
   const layoutRef = useRef(artLayout)
   const reducedMotionRef = useRef(reducedMotion)
@@ -202,11 +204,13 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
     const visual: PersonVisualSystem = characterPeople ?? new CapsulePeople()
     const cars = new ElevatorCars()
     const indicators = new PersonIndicators()
+    const shadows = new ContactShadows()
     visual.setReducedMotion(reducedMotionRef.current)
     indicators.setReducedMotion(reducedMotionRef.current)
     cars.build(layoutRef.current)
-    root.add(visual.object, cars.object, indicators.object)
+    root.add(shadows.object, visual.object, cars.object, indicators.object)
     visualRef.current = visual
+    shadowsRef.current = shadows
     characterPeopleRef.current = characterPeople
     carsRef.current = cars
     indicatorsRef.current = indicators
@@ -239,7 +243,9 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
       characterPeopleRef.current = null
       carsRef.current = null
       indicatorsRef.current = null
-      root.remove(visual.object, cars.object, indicators.object)
+      shadowsRef.current = null
+      root.remove(shadows.object, visual.object, cars.object, indicators.object)
+      shadows.dispose()
       visual.dispose()
       cars.dispose()
       indicators.dispose()
@@ -517,6 +523,7 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
     }
     const animDt = factor > 0 ? dt : 0
     visual.sync(inputs, sims.length, dt, animDt)
+    shadowsRef.current?.sync(inputs, sims.length)
     cars.update(director.elevators(), alpha)
     const counts = indicators.sync(inputs, sims.length, visual, frame.camera.position, animDt, dt)
     peopleRuntime.indicators = counts

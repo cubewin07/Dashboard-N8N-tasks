@@ -930,10 +930,13 @@ export class CharacterPeople implements PersonVisualSystem {
         return
       }
 
-      assembled.mesh.castShadow = true
+      // P12: not a shadow caster. The sun's shadow map is cached and only redrawn when
+      // the building changes, so a walking person left a frozen shadow behind
+      // (`ContactShadows` grounds people instead, every frame).
+      assembled.mesh.castShadow = false
       assembled.mesh.receiveShadow = false
       for (const extra of assembled.extraMeshes) {
-        extra.castShadow = true
+        extra.castShadow = false
         extra.receiveShadow = false
       }
 

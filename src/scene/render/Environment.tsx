@@ -1,8 +1,10 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { invalidate, useThree } from '@react-three/fiber'
-import type * as THREE from 'three'
+import * as THREE from 'three'
 import { LIGHT_BASE } from './Lights'
 import { SCENE_PALETTE } from './palette'
+import { skyColors } from './sky'
+import { SkyDome } from './SkyDome'
 import {
   createProceduralEnvironment,
   type ProceduralEnvironmentResult,
@@ -53,6 +55,45 @@ function bindSceneEnvironment(
   }
 }
 
+/** P12: outer ground radius and where it melts into the horizon haze (m from the centre). */
+export const GROUND_FADE = { radius: 170, start: 46, end: 135 } as const
+
+/**
+ * The land around the plaza: lit and shadowed like everything else, then blended
+ * into the sky's horizon colour with distance, so the world has no hard edge.
+ */
+function makeHorizonGroundMaterial(): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({
+    color: SCENE_PALETTE.groundLawn,
+    roughness: 0.95,
+  })
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uHorizon = { value: skyColors.horizon }
+    shader.uniforms.uFade = { value: new THREE.Vector2(GROUND_FADE.start, GROUND_FADE.end) }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform vec3 uHorizon;\nuniform vec2 uFade;\nvarying vec3 vGroundWorld;',
+      )
+      .replace(
+        '#include <tonemapping_fragment>',
+        [
+          'float groundFade = smoothstep(uFade.x, uFade.y, length(vGroundWorld.xz));',
+          'gl_FragColor.rgb = mix(gl_FragColor.rgb, uHorizon, groundFade);',
+          '#include <tonemapping_fragment>',
+        ].join('\n'),
+      )
+  }
+  material.customProgramCacheKey = () => 'horizon-ground'
+  return material
+}
+
 export function Environment() {
   const { gl, scene } = useThree()
   const showUnlitQuad = useSyncExternalStore(
@@ -66,9 +107,13 @@ export function Environment() {
     return bindSceneEnvironment(scene, env, LIGHT_BASE.env)
   }, [gl, scene])
 
+  const horizonGround = useMemo(() => makeHorizonGroundMaterial(), [])
+  useEffect(() => () => horizonGround.dispose(), [horizonGround])
+
   return (
     <>
       <color attach="background" args={[SCENE_PALETTE.skyBg]} />
+      <SkyDome />
       <group name="environment">
         {/* Ground plaza disc centred on origin */}
         <mesh position={[0, -0.34, 0]} receiveShadow>
@@ -76,10 +121,15 @@ export function Environment() {
           <meshStandardMaterial color={SCENE_PALETTE.groundDisc} roughness={0.95} />
         </mesh>
 
-        {/* Subtle outer ring */}
-        <mesh position={[0, -0.37, 0]} receiveShadow>
-          <cylinderGeometry args={[48, 48, 0.04, 48]} />
-          <meshStandardMaterial color={SCENE_PALETTE.groundRing} roughness={0.95} />
+        {/* Land beyond the plaza, fading into the horizon (P12) */}
+        <mesh
+          name="horizon-ground"
+          position={[0, -0.38, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          receiveShadow
+          material={horizonGround}
+        >
+          <circleGeometry args={[GROUND_FADE.radius, 72]} />
         </mesh>
 
         {/* Acceptance reference: unlit palette swatch jade_600 quad (#0F766E, palette3d.json) */}
@@ -90,7 +140,7 @@ export function Environment() {
             rotation={[-0.35, 0.45, 0.15]}
           >
             <planeGeometry args={[3, 3]} />
-            <meshBasicMaterial color="#0F766E" toneMapped={false} />
+            <meshBasicMaterial color="#0F766E" toneMapped={false} fog={false} />
           </mesh>
         )}
       </group>
