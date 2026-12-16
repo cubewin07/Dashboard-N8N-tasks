@@ -12,6 +12,7 @@ import {
 import { useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { LiveBadge, OfflineBanner, TeamOnlineIndicator } from '@/components'
+import { PageTransition } from '@/components/PageTransition'
 import {
   Sheet,
   SheetContent,
@@ -60,9 +61,11 @@ function BossQueueBadge({ className }: { className?: string }) {
   if (count <= 0) return null
   return (
     <span
+      // P12-T04: keyed by the count, so every change replays one small bounce.
+      key={count}
       data-nav-boss-queue-badge
       className={cn(
-        'tabular min-w-5 rounded-full bg-blocked px-1.5 text-center text-[11px] font-semibold leading-5 text-primary-foreground',
+        'tabular min-w-5 animate-bump rounded-full bg-blocked px-1.5 text-center text-[11px] font-semibold leading-5 text-primary-foreground',
         className,
       )}
     >
@@ -75,12 +78,15 @@ function Sidebar() {
   const { t } = useI18n()
   const { session, signOut } = useAuth()
   const role = session?.role
+  // P12-T04: the active page gets a small accent bar that grows in; icons nudge on hover.
   const navCls = ({ isActive }: { isActive: boolean }) =>
     cn(
-      'flex items-center gap-3 rounded-lg px-3 py-2 text-[15px] font-medium transition-colors',
+      'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-[15px] font-medium transition-colors duration-200',
+      'before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-primary before:transition-[scale,opacity] before:duration-300 before:ease-out-expo',
+      '[&>svg]:transition-transform [&>svg]:duration-200 [&>svg]:ease-out-quart hover:[&>svg]:translate-x-0.5',
       isActive
-        ? 'bg-primary-soft text-primary'
-        : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground',
+        ? 'bg-primary-soft text-primary before:scale-y-100 before:opacity-100'
+        : 'text-muted-foreground hover:bg-surface-muted hover:text-foreground before:scale-y-0 before:opacity-0',
     )
 
   return (
@@ -178,8 +184,15 @@ function MobileTabBar() {
 
   const tab = (active: boolean) =>
     cn(
-      'relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium',
+      'relative flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] font-medium transition-colors duration-200 active:[&>div]:scale-90',
       active ? 'text-primary' : 'text-muted-foreground',
+    )
+  // P12-T04: a soft pill grows behind the active tab's icon.
+  const tabIcon = (active: boolean) =>
+    cn(
+      'relative isolate flex h-7 w-14 items-center justify-center transition-[scale] duration-200 ease-out-quart',
+      'before:absolute before:inset-0 before:-z-10 before:rounded-full before:bg-primary-soft before:transition-[scale,opacity] before:duration-300 before:ease-out-expo',
+      active ? 'before:scale-100 before:opacity-100' : 'before:scale-x-50 before:opacity-0',
     )
 
   // R2: Sơ đồ · Duyệt · Hoạt động · Tủ đồ · Thêm (Cài đặt, Quản trị). On a phone `/` is the
@@ -207,13 +220,17 @@ function MobileTabBar() {
             aria-current={key === 'office' && orgActive ? 'page' : undefined}
             className={({ isActive }) => tab(key === 'office' ? orgActive : isActive)}
           >
-            <div className="relative flex items-center justify-center">
-              <Icon className="size-5" aria-hidden />
-              {key === 'queue' && (
-                <BossQueueBadge className="absolute -right-3 -top-1.5 min-w-4 px-1 text-[10px] leading-4" />
-              )}
-            </div>
-            {label}
+            {({ isActive }) => (
+              <>
+                <div className={tabIcon(key === 'office' ? orgActive : isActive)}>
+                  <Icon className="size-5" aria-hidden />
+                  {key === 'queue' && (
+                    <BossQueueBadge className="absolute -top-1 right-1.5 min-w-4 px-1 text-[10px] leading-4" />
+                  )}
+                </div>
+                {label}
+              </>
+            )}
           </NavLink>
         ))}
         <button
@@ -222,7 +239,9 @@ function MobileTabBar() {
           className={tab(moreActive)}
           aria-haspopup="dialog"
         >
-          <Menu className="size-5" aria-hidden />
+          <div className={tabIcon(moreActive)}>
+            <Menu className="size-5" aria-hidden />
+          </div>
           {t.common.nav.more}
         </button>
       </nav>
@@ -309,7 +328,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           tabIndex={-1}
           className="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-28 pt-6 outline-none sm:px-6 lg:pb-10"
         >
-          {children}
+          <PageTransition>{children}</PageTransition>
         </main>
       </div>
       <MobileTabBar />

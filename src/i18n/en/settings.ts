@@ -32,7 +32,7 @@ export const settings: typeof viSettings = {
     title: 'Motion in the 3D Office',
     description: 'Reduce animation for comfort, and switch day and night lighting',
     reducedLabel: 'Reduce motion',
-    reducedHelp: 'Turns off bobbing, pop-in effects and day/night transitions. People still walk around.',
+    reducedHelp: 'Turns off bobbing, pop-in effects, page transitions and day/night transitions. People still walk around.',
     options: {
       system: 'Follow system',
       systemSubtitle: 'Your device has reduced motion {state}',

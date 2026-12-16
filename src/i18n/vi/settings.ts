@@ -31,7 +31,7 @@ export const settings = {
     title: 'Chuyển động trong Văn phòng 3D',
     description: 'Giảm hiệu ứng động cho dễ nhìn, và bật tắt ánh sáng ngày và đêm',
     reducedLabel: 'Giảm chuyển động',
-    reducedHelp: 'Tắt nhún nhảy, hiệu ứng bật lên và chuyển cảnh ngày đêm. Mọi người vẫn đi lại bình thường.',
+    reducedHelp: 'Tắt nhún nhảy, hiệu ứng bật lên, hiệu ứng chuyển trang và chuyển cảnh ngày đêm. Mọi người vẫn đi lại bình thường.',
     options: {
       system: 'Theo hệ thống',
       systemSubtitle: 'Máy của bạn đang {state} giảm chuyển động',

@@ -30,7 +30,7 @@ export const SelectContent = forwardRef<ElementRef<typeof SelectPrimitive.Conten
         ref={ref}
         position={position}
         className={cn(
-          'relative z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[8rem] overflow-hidden rounded-xl border border-border bg-surface text-foreground shadow-[var(--shadow-soft)] animate-fade-in',
+          'relative z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[8rem] overflow-hidden rounded-xl border border-border bg-surface text-foreground shadow-[var(--shadow-soft)] animate-pop-in',
           position === 'popper' && 'w-full min-w-[var(--radix-select-trigger-width)] translate-y-1',
           className,
         )}

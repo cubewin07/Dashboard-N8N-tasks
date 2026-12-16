@@ -14,7 +14,7 @@ export const SheetContent = forwardRef<ElementRef<typeof DialogPrimitive.Content
     const { t } = useI18n()
     return (
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/40 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/40 backdrop-blur-[2px] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <DialogPrimitive.Content
           ref={ref}
           className={cn(
@@ -25,9 +25,11 @@ export const SheetContent = forwardRef<ElementRef<typeof DialogPrimitive.Content
           {...props}
         >
           {children}
+          {/* Above the sticky header (z-10), and fixed so it stays reachable while the body scrolls.
+              The panel is anchored top-right, so the viewport corner is the panel's corner. */}
           <DialogPrimitive.Close
             aria-label={t.common.actions.close}
-            className="absolute right-3 top-3 inline-flex size-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="fixed right-4 top-3 z-20 inline-flex size-10 items-center justify-center rounded-lg text-muted-foreground transition-[color,background-color,rotate] duration-200 ease-out-quart hover:rotate-90 hover:bg-surface-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
             <X className="size-5" aria-hidden />
           </DialogPrimitive.Close>

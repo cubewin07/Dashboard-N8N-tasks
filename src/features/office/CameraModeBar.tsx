@@ -45,10 +45,10 @@ export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
         aria-pressed={mode === 'overview'}
         onClick={setOverview}
         className={cn(
-          'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,scale] duration-200 ease-out-quart active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
           mode === 'overview'
             ? 'bg-primary text-primary-foreground'
-            : 'text-foreground hover:bg-muted',
+            : 'text-foreground hover:bg-surface-muted',
         )}
       >
         <Building2 className="size-3.5" aria-hidden="true" />
@@ -61,10 +61,10 @@ export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
         aria-pressed={mode === 'free'}
         onClick={setFree}
         className={cn(
-          'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,scale] duration-200 ease-out-quart active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
           mode === 'free'
             ? 'bg-primary text-primary-foreground'
-            : 'text-foreground hover:bg-muted',
+            : 'text-foreground hover:bg-surface-muted',
         )}
       >
         <Compass className="size-3.5" aria-hidden="true" />
@@ -77,10 +77,10 @@ export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
         aria-pressed={mode === 'floor' && followedId === null}
         onClick={handleFloorMode}
         className={cn(
-          'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,scale] duration-200 ease-out-quart active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
           mode === 'floor' && followedId === null
             ? 'bg-primary text-primary-foreground'
-            : 'text-foreground hover:bg-muted',
+            : 'text-foreground hover:bg-surface-muted',
         )}
       >
         <Layers className="size-3.5" aria-hidden="true" />
@@ -95,12 +95,12 @@ export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
         title={followTarget === null ? t.office.followPickHint : undefined}
         onClick={() => follow(followedId ? null : selectedId)}
         className={cn(
-          'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,scale] duration-200 ease-out-quart active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
           followedId !== null
             ? 'bg-primary text-primary-foreground'
             : followTarget === null
               ? 'cursor-not-allowed text-muted-foreground/60'
-              : 'text-foreground hover:bg-muted',
+              : 'text-foreground hover:bg-surface-muted',
         )}
       >
         <UserCheck className="size-3.5" aria-hidden="true" />
@@ -117,8 +117,8 @@ export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
         title={t.office.dayNight.ariaLabel}
         onClick={() => setDayNight(!dayNight)}
         className={cn(
-          'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-          dayNight ? 'bg-primary-soft text-primary' : 'text-foreground hover:bg-muted',
+          'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,scale] duration-200 ease-out-quart active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          dayNight ? 'bg-primary-soft text-primary' : 'text-foreground hover:bg-surface-muted',
         )}
       >
         <SunMoon className="size-3.5" aria-hidden="true" />
