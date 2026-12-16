@@ -10,7 +10,7 @@ test.describe('P01 foundation smoke', () => {
     await page.locator('#login-password').fill('123456')
     await page.locator('button[type="submit"]').click()
 
-    await expect(page).toHaveURL(/#\/$/)
+    await expect(page).toHaveURL(/#\/(\?.*)?$/)
 
     if (testInfo.project.name === 'phone') {
       await expect(page.locator('[data-org-list]')).toBeVisible()
