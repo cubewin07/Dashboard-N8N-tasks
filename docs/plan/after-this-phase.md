@@ -20,6 +20,7 @@ The plan was built as written, with these differences. The reasons are in each p
 | Loading | – | English dictionary and TanStack Query load on demand; the phone route never downloads three.js (P11 D10, D11) |
 | Demo | tour JSON per language | `defaultTour.json` with bilingual captions, started from a button, never automatically (P11 D25, D26) |
 | Copy | §3.6 terms | Applied everywhere and guarded by `src/i18n/__tests__/terms.test.ts` (P11 D29) |
+| Motion and look (P12, 2026-12-16) | – | Render-side locomotion (springs, lean, bank, head lead, speed-matched walk), contact shadows instead of people in the cached shadow map, sky dome and Neutral tone mapping, a CSS/WAAPI motion system for the 2D app; the director and contract are unchanged (`phase-12-motion-visual.md`) |
 | Not built (by decision) | – | PWA / offline (P11 D7), dark theme (tokens exist, nothing toggles them) |
 
 ## 1. The swap in one picture
