@@ -21,6 +21,7 @@ import { bindSavedAppearances } from '@/scene/characters/appearanceSync'
 import { CapsulePeople } from './CapsulePeople'
 import { toWorldX, toWorldZ } from './coords'
 import { ElevatorCars } from './ElevatorCars'
+import { LocomotionTracker, type LocomotionTarget } from './locomotion'
 import { lodBand, lodRuntime, overrideBand, type LodBand, type LodOverride } from './lod'
 import { NameLabels, type NameLabelsHandle } from './NameLabels'
 import { SCENE_PALETTE } from './palette'
@@ -97,6 +98,16 @@ const HIDDEN_SNAP_FEED_MS = 2 * 60_000
 
 const rawBands: LodBand[] = []
 const lodOverride: LodOverride = { mode: 'overview', focusedFloorIndex: null, followedFloorIndex: null }
+const locoTarget: LocomotionTarget = {
+  x: 0,
+  z: 0,
+  yaw: 0,
+  floorIndex: 0,
+  opacity: 1,
+  seated: false,
+  walking: false,
+  riding: false,
+}
 
 /**
  * Everybody in the building. Owns the director, ticks it at a fixed 10 Hz
@@ -140,6 +151,8 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
   /** Set when the tab comes back after the feed moved on: snap instead of catching up. */
   const snapRef = useRef(false)
   const clockRef = useRef(new ClockRateEstimator())
+  /** P12: body mass on top of the director's positions (eases, lean, real ground speed). */
+  const locomotionRef = useRef(new LocomotionTracker())
   const tintsRef = useRef<{
     config: OrgConfig | null
     map: Map<EmployeeId, string>
@@ -376,6 +389,7 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
     if (snapRef.current) {
       snapRef.current = false
       director.snap()
+      locomotionRef.current.reset()
       accRef.current = 0
     }
 
@@ -447,6 +461,9 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
     const halfW = layout.footprint.w
     const halfD = layout.footprint.d
     const tints = tintsRef.current.map
+    const locomotion = locomotionRef.current
+    locomotion.beginFrame()
+    const motion = reducedMotionRef.current ? 0 : 1
     for (let i = 0; i < sims.length; i += 1) {
       const sim = sims[i]!
       const input = inputs[i]!
@@ -475,6 +492,24 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
       const hidden = !sim.visible || isFloorFaded(sim.floorIndex, active)
       input.opacity = hidden ? 0 : sim.opacity
       input.lod = 0
+
+      // P12: ease the body after the director's point (start/stop, corners, facing, lean).
+      locoTarget.x = input.x
+      locoTarget.z = input.z
+      locoTarget.yaw = input.yaw
+      locoTarget.floorIndex = sim.floorIndex
+      locoTarget.opacity = sim.visible ? sim.opacity : 0
+      locoTarget.seated = sim.seated
+      locoTarget.walking = sim.pose === 'walk' || sim.pose === 'carry_walk'
+      locoTarget.riding = sim.inCar >= 0
+      const body = locomotion.step(sim.id, locoTarget, dt, motion)
+      input.x = body.x
+      input.z = body.z
+      input.yaw = body.yaw
+      input.moveSpeed = body.speed
+      input.lean = body.lean
+      input.bank = body.bank
+      input.turnRate = body.yawVel
     }
     if (characterPeopleRef.current) {
       characterPeopleRef.current.setCamera(frame.camera)

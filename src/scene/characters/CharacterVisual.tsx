@@ -7,6 +7,7 @@ import { useSavedAppearance } from '@/office/appearanceStore'
 import { hashString } from '@/scene/director/rng'
 import { getLoadProgress, subscribeModels } from '@/scene/render/assets/modelStore'
 import { CapsulePeople } from '@/scene/render/CapsulePeople'
+import { headLead } from '@/scene/render/locomotion'
 import { SCENE_PALETTE } from '@/scene/render/palette'
 import type { PersonVisualInput, PersonVisualSystem } from '@/scene/render/PersonVisual'
 import { hashAppearance, migrateAppearance } from './appearance'
@@ -28,6 +29,13 @@ import { DEFAULT_CATALOG, getCatalogItem, type Catalog, type CatalogItem } from 
 import { applyFaceCells, createBlinkState, stepBlink, type BlinkState, type EyeState } from './faceAnim'
 import { generateAppearance } from './generate'
 import { CharacterLodScheduler } from './lod'
+import {
+  clipStartPhase,
+  crossfadeSeconds,
+  holdLocomotion,
+  WALK_CLIP_SPEED_MPS,
+  walkTimeScale,
+} from './motion'
 import {
   loadBodyMeta,
   loadBodyPart,
@@ -101,6 +109,16 @@ interface CharacterSlot {
   currentClip: string | null
   currentAction: THREE.AnimationAction | null
   oneShotClip: string | null
+  /** P12: eased seat / mattress offset, so sitting down never pops. */
+  seatY: number
+  /** False until the assembled body has been placed once (then the seat offset eases). */
+  seatPlaced: boolean
+  /** P12: still showing the walk cycle while the body slides to a stop. */
+  locoHold: boolean
+  /** P12: neck bone for the procedural head lead (null until assembled / missing). */
+  headBone: THREE.Bone | null
+  /** P12: eased head turn (rad). */
+  headTurn: number
   blink: BlinkState
   lastEyeState: EyeState | null
   fade: number
@@ -122,7 +140,6 @@ interface MixerRateSample {
 
 const DEFAULT_CAPACITY = 256
 const DEFAULT_MAX_ASSEMBLIES_PER_FRAME = 2
-const CROSSFADE_SECONDS = 0.2
 const PICK_RADIUS = 0.3
 const CAPSULE_FALLBACK_TOP = 1.51
 const RIG_DEFAULT_TOP = 1.72
@@ -138,6 +155,9 @@ const TMP_SEG_A = new THREE.Vector3()
 const TMP_SEG_B = new THREE.Vector3()
 const TMP_SEG_CLOSEST = new THREE.Vector3()
 const TMP_HEAD_WORLD = new THREE.Vector3()
+const TMP_PARENT_QUAT = new THREE.Quaternion()
+const TMP_TURN_QUAT = new THREE.Quaternion()
+const TMP_UP = new THREE.Vector3()
 
 function checkFailPattern(pattern: string | null, target: string): void {
   if (pattern && target.includes(pattern)) {
@@ -451,16 +471,38 @@ export class CharacterPeople implements PersonVisualSystem {
       }
 
       const scale = slot.heightScale
-      const resolution = resolveActionClip(p.pose, {
+      const groundSpeed = p.moveSpeed ?? p.speed01 * WALK_CLIP_SPEED_MPS
+      let resolution = resolveActionClip(p.pose, {
         carrying: p.carrying,
+        speed: p.moveSpeed,
         speed01: p.speed01,
         personSeed: slot.seed,
         heightScale: scale,
         seated: p.seated,
       })
+      // The director stops dead; the body still slides a few centimetres. Keep the
+      // feet stepping until it has (hysteresis, so it never flickers).
+      slot.locoHold = holdLocomotion(resolution.clip, p.seated, groundSpeed, slot.locoHold)
+      if (slot.locoHold) {
+        resolution = resolveActionClip('walk', {
+          carrying: p.carrying,
+          speed: groundSpeed,
+          heightScale: scale,
+        })
+      }
+      if (resolution.clip === 'walk' || resolution.clip === 'carry_walk') {
+        resolution.timeScale = walkTimeScale(groundSpeed)
+      }
 
-      slot.wrapper.position.set(p.x, p.y + resolution.seatOffsetY, p.z)
-      slot.wrapper.rotation.set(0, p.yaw, 0)
+      // Sitting down / lying down: ease the seat offset instead of snapping.
+      slot.seatY =
+        !slot.seatPlaced || fade === 0 || dt <= 0
+          ? resolution.seatOffsetY
+          : slot.seatY + (resolution.seatOffsetY - slot.seatY) * (1 - Math.exp(-10 * dt))
+      slot.seatPlaced = true
+      slot.wrapper.position.set(p.x, p.y + slot.seatY, p.z)
+      // Yaw first, then lean forward (X) and bank into the turn (Z), pivoting at the feet.
+      slot.wrapper.rotation.set((p.lean ?? 0) * this.motion, p.yaw, (p.bank ?? 0) * this.motion, 'YXZ')
       slot.wrapper.scale.setScalar(scale)
 
       if (fade === 0) {
@@ -653,6 +695,11 @@ export class CharacterPeople implements PersonVisualSystem {
       currentClip: null,
       currentAction: null,
       oneShotClip: null,
+      seatY: 0,
+      seatPlaced: false,
+      locoHold: false,
+      headBone: null,
+      headTurn: 0,
       blink: createBlinkState(id),
       lastEyeState: null,
       fade: 1,
@@ -691,6 +738,9 @@ export class CharacterPeople implements PersonVisualSystem {
     slot.currentClip = null
     slot.oneShotClip = null
     slot.lastEyeState = null
+    slot.headBone = null
+    slot.headTurn = 0
+    slot.seatPlaced = false
     this.totalDisposedCount += 1
   }
 
@@ -894,6 +944,7 @@ export class CharacterPeople implements PersonVisualSystem {
       slot.heightScale = assembled.heightScale
       slot.failed = false
       slot.mixer = new THREE.AnimationMixer(assembled.mesh)
+      slot.headBone = findNeckBone(assembled.mesh)
       slot.wrapper.add(assembled.mesh)
 
       if (slot.desiredHash !== targetHash) {
@@ -965,12 +1016,22 @@ export class CharacterPeople implements PersonVisualSystem {
             slot.oneShotClip = targetName
           }
           action.reset()
+          // People do not all breathe, type or step in sync: each starts a loop at
+          // their own phase; walk <-> carry_walk keeps the stride going.
+          const previous = slot.currentAction
+          action.time = clipStartPhase(
+            targetName,
+            slot.currentClip,
+            previous ? previous.time : 0,
+            clip.duration,
+            resolution.loop ? slot.seed : null,
+          )
           action.enabled = true
           action.setEffectiveTimeScale(effectiveTimeScale)
           action.setEffectiveWeight(1)
           action.play()
-          if (slot.currentAction && slot.currentAction !== action) {
-            action.crossFadeFrom(slot.currentAction, CROSSFADE_SECONDS, false)
+          if (previous && previous !== action) {
+            action.crossFadeFrom(previous, crossfadeSeconds(slot.currentClip, targetName), false)
           }
           slot.currentClip = targetName
           slot.currentAction = action
@@ -980,7 +1041,14 @@ export class CharacterPeople implements PersonVisualSystem {
 
         if (stepDt > 0) {
           mixer.update(stepDt)
+          // The head leads a turn. Applied right after the mixer wrote the pose, so it
+          // never accumulates (every clip animates the neck).
+          const lead = headLead(input.turnRate ?? 0, input.moveSpeed ?? 0, this.motion)
+          slot.headTurn += (lead - slot.headTurn) * (1 - Math.exp(-9 * stepDt))
           assembled.mesh.updateMatrixWorld(true)
+          if (slot.headBone && Math.abs(slot.headTurn) > 1e-3) {
+            turnBone(slot.headBone, slot.headTurn)
+          }
         }
       }
     }
@@ -1033,6 +1101,25 @@ export class CharacterPeople implements PersonVisualSystem {
       }
     }
   }
+}
+
+/** The neck (or head) bone the procedural head lead turns. */
+function findNeckBone(mesh: THREE.Object3D): THREE.Bone | null {
+  const skinned = mesh as THREE.SkinnedMesh
+  const bones = skinned.skeleton?.bones
+  if (!bones) return null
+  return bones.find((b) => b.name === 'Neck') ?? bones.find((b) => b.name === 'Head') ?? null
+}
+
+/** Turn a bone about the character's up axis (expressed in the bone's parent frame). */
+function turnBone(bone: THREE.Bone, angle: number): void {
+  const parent = bone.parent
+  if (!parent) return
+  parent.getWorldQuaternion(TMP_PARENT_QUAT)
+  TMP_UP.set(0, 1, 0).applyQuaternion(TMP_PARENT_QUAT.invert())
+  TMP_TURN_QUAT.setFromAxisAngle(TMP_UP, angle)
+  bone.quaternion.premultiply(TMP_TURN_QUAT)
+  bone.updateMatrixWorld(true)
 }
 
 function setFadeSat(assembled: AssembledCharacter, fade: number, sat: number): void {
