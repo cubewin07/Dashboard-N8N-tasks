@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  atRest,
   createLocomotionState,
   headLead,
   LOCOMOTION,
@@ -106,6 +107,25 @@ describe('stepLocomotion', () => {
     expect(speeds[0]!).toBeGreaterThan(0.2)
     expect(speeds[speeds.length - 1]!).toBeLessThan(0.01)
     expect(s.x).toBeCloseTo(t.x, 3)
+  })
+
+  it('lands exactly on a still target and then stops changing (pause is a real freeze)', () => {
+    const { s, t } = walk(1)
+    let frames = 0
+    while (!atRest(s) && frames < 600) {
+      stepLocomotion(s, t, FRAME, 1)
+      frames += 1
+    }
+    expect(atRest(s)).toBe(true)
+    // Settles in well under two seconds, on the target itself, upright.
+    expect(frames).toBeLessThan(120)
+    expect(s.x).toBe(t.x)
+    expect(s.z).toBe(t.z)
+    expect(Math.abs(s.lean)).toBe(0)
+    expect(Math.abs(s.bank)).toBe(0)
+    const frozen = { ...s }
+    for (let i = 0; i < 30; i += 1) stepLocomotion(s, t, FRAME, 1)
+    expect(s).toEqual(frozen)
   })
 
   it('leans forward when accelerating and back a little when braking', () => {
@@ -257,6 +277,22 @@ describe('LocomotionTracker', () => {
     expect(a.x).toBeLessThan(1.1)
     tracker.reset()
     expect(tracker.size).toBe(0)
+  })
+
+  it('counts the people still settling this frame', () => {
+    const tracker = new LocomotionTracker()
+    tracker.beginFrame()
+    tracker.step('a', target({ x: 0 }), FRAME, 1)
+    expect(tracker.settling).toBe(0)
+    let frames = 0
+    do {
+      tracker.beginFrame()
+      tracker.step('a', target({ x: 0.5 }), FRAME, 1)
+      frames += 1
+      if (frames === 1) expect(tracker.settling).toBe(1)
+    } while (tracker.settling > 0 && frames < 600)
+    expect(tracker.settling).toBe(0)
+    expect(frames).toBeLessThan(180)
   })
 
   it('drops people not seen for a while', () => {

@@ -52,6 +52,11 @@ export const LOCOMOTION = {
   tilt: { omega: 13, zeta: 0.62 },
   /** Largest step the integrators take at once (s); bigger frames are sub-stepped. */
   maxStep: 1 / 30,
+  /**
+   * Springs only approach their target; inside these limits they land on it and stop, so a
+   * paused or seated body is exactly still (and on-demand rendering can go idle).
+   */
+  rest: { distance: 1e-4, speed: 1e-3, angle: 1e-4, angularSpeed: 1e-3 },
 } as const
 
 export interface LocomotionState {
@@ -164,6 +169,19 @@ function follow(rate: number, dt: number): number {
 const tmpV = { v: 0 }
 const tmpS = { x: 0, v: 0 }
 
+/** True once every spring has landed: nothing will change until the target moves. */
+export function atRest(s: LocomotionState): boolean {
+  return (
+    s.vx === 0 &&
+    s.vz === 0 &&
+    s.yawVel === 0 &&
+    s.speed === 0 &&
+    s.accel === 0 &&
+    s.leanVel === 0 &&
+    s.bankVel === 0
+  )
+}
+
 /** Place the body exactly on the target, at rest. */
 export function snapLocomotion(s: LocomotionState, t: LocomotionTarget): void {
   s.ready = true
@@ -227,6 +245,15 @@ export function stepLocomotion(
       s.x = t.x + lx * k
       s.z = t.z + lz * k
     }
+    const { rest } = LOCOMOTION
+    if (Math.abs(s.x - t.x) < rest.distance && Math.abs(s.vx) < rest.speed) {
+      s.x = t.x
+      s.vx = 0
+    }
+    if (Math.abs(s.z - t.z) < rest.distance && Math.abs(s.vz) < rest.speed) {
+      s.z = t.z
+      s.vz = 0
+    }
   }
 
   // Ground actually covered this frame, smoothed; its change is the acceleration.
@@ -238,6 +265,7 @@ export function stepLocomotion(
   if (s.speed < 1e-3) s.speed = 0
   const rawAccel = (s.speed - prevSpeed) / dt
   s.accel += (rawAccel - s.accel) * follow(LOCOMOTION.accelRate, dt)
+  if (Math.abs(s.accel) < LOCOMOTION.rest.speed) s.accel = 0
 
   // Facing: the director's heading, or the direction of travel while walking.
   let targetYaw = t.yaw
@@ -251,6 +279,10 @@ export function stepLocomotion(
   const unwrapped = s.yaw + shortestArc(s.yaw, targetYaw)
   s.yaw = smoothDamp(s.yaw, unwrapped, s.yawVel, LOCOMOTION.yawSmoothTime, dt, tmpV)
   s.yawVel = tmpV.v
+  if (Math.abs(s.yaw - unwrapped) < LOCOMOTION.rest.angle && Math.abs(s.yawVel) < LOCOMOTION.rest.angularSpeed) {
+    s.yaw = unwrapped
+    s.yawVel = 0
+  }
   // Keep the angle bounded so it never loses precision over a long session.
   if (s.yaw > Math.PI * 4 || s.yaw < -Math.PI * 4) s.yaw = Math.atan2(Math.sin(s.yaw), Math.cos(s.yaw))
 
@@ -275,12 +307,13 @@ export function stepLocomotion(
     s.bankVel = tmpS.v
     remaining -= h
   }
-  if (upright && Math.abs(s.lean) < 1e-4 && Math.abs(s.leanVel) < 1e-3) {
-    s.lean = 0
+  const { rest } = LOCOMOTION
+  if (Math.abs(s.lean - leanTarget) < rest.angle && Math.abs(s.leanVel) < rest.angularSpeed) {
+    s.lean = leanTarget
     s.leanVel = 0
   }
-  if (upright && Math.abs(s.bank) < 1e-4 && Math.abs(s.bankVel) < 1e-3) {
-    s.bank = 0
+  if (Math.abs(s.bank - bankTarget) < rest.angle && Math.abs(s.bankVel) < rest.angularSpeed) {
+    s.bank = bankTarget
     s.bankVel = 0
   }
 }
@@ -299,10 +332,13 @@ export function headLead(yawVel: number, speed: number, motion: number): number 
 export class LocomotionTracker {
   private readonly states = new Map<string, { state: LocomotionState; seen: number }>()
   private frame = 0
+  /** People stepped this frame whose springs have not landed yet. */
+  settling = 0
 
   /** Call once per frame before `step`. */
   beginFrame(): void {
     this.frame += 1
+    this.settling = 0
     if (this.frame % 300 === 0) {
       for (const [id, entry] of this.states) {
         if (this.frame - entry.seen > 300) this.states.delete(id)
@@ -318,6 +354,7 @@ export class LocomotionTracker {
     }
     entry.seen = this.frame
     stepLocomotion(entry.state, target, dt, motion)
+    if (!atRest(entry.state)) this.settling += 1
     return entry.state
   }
 

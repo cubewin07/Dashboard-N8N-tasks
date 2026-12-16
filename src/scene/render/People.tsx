@@ -564,7 +564,10 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
     // Keep drawing while anything moves; a few extra frames let fades finish
     // or queued 3D character assemblies complete.
     if (factor > 0) invalidate()
-    else if (
+    else if (locomotionRef.current.settling > 0) {
+      // Bodies still easing into place after a pause or an arrival.
+      invalidate()
+    } else if (
       characterPeopleRef.current &&
       characterPeopleRef.current.canProcessQueue &&
       characterPeopleRef.current.getDebugSnapshot().queued > 0
