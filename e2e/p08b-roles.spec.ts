@@ -37,7 +37,7 @@ test.describe('P08b roles', () => {
 
   test('boss still lands on the office and may open every route', async ({ page }) => {
     await login(page, 'boss@demo.local')
-    await expect(page).toHaveURL(/#\/$/)
+    await expect(page).toHaveURL(/#\/(\?.*)?$/)
     // Let the office finish mounting; its URL sync would otherwise race the navigation.
     await expect(page.locator('[data-office-canvas][data-ready="true"], [data-org-list]').first()).toBeVisible({
       timeout: 20_000,

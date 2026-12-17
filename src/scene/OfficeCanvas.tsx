@@ -500,7 +500,10 @@ export function OfficeCanvas() {
           recovery.watch(gl.domElement)
         }}
         gl={{
-          toneMapping: THREE.NoToneMapping,
+          // P12: Khronos PBR Neutral keeps palette hues and base colours, and rolls off
+          // sunlit highlights that used to clip to flat white.
+          toneMapping: THREE.NeutralToneMapping,
+          toneMappingExposure: 1,
           outputColorSpace: THREE.SRGBColorSpace,
           preserveDrawingBuffer: IS_DEBUG_ENABLED,
         }}

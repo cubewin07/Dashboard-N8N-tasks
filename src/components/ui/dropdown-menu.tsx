@@ -11,7 +11,7 @@ export const DropdownMenuContent = forwardRef<ElementRef<typeof DropdownMenuPrim
       <DropdownMenuPrimitive.Content
         ref={ref}
         sideOffset={sideOffset}
-        className={cn('z-50 min-w-[10rem] overflow-hidden rounded-xl border border-border bg-surface p-1 text-foreground shadow-[var(--shadow-soft)] animate-fade-in', className)}
+        className={cn('z-50 min-w-[10rem] overflow-hidden rounded-xl border border-border bg-surface p-1 text-foreground shadow-[var(--shadow-soft)] animate-pop-in', className)}
         {...props}
       />
     </DropdownMenuPrimitive.Portal>

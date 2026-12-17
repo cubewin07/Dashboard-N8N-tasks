@@ -7,12 +7,12 @@ export const Checkbox = forwardRef<ElementRef<typeof CheckboxPrimitive.Root>, Co
   <CheckboxPrimitive.Root
     ref={ref}
     className={cn(
-      'peer inline-flex size-5 shrink-0 items-center justify-center rounded-md border border-border bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
+      'peer inline-flex size-5 shrink-0 items-center justify-center rounded-md border border-border bg-surface transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
       className,
     )}
     {...props}
   >
-    <CheckboxPrimitive.Indicator>
+    <CheckboxPrimitive.Indicator className="animate-bump">
       <Check className="size-3.5" strokeWidth={3} aria-hidden />
     </CheckboxPrimitive.Indicator>
   </CheckboxPrimitive.Root>

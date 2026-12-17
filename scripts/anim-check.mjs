@@ -27,6 +27,10 @@ const EXPECTED_CLIPS = [
   'elevator_wait',
   'celebrate',
   'frustrated',
+  'fidget_stretch',
+  'fidget_watch',
+  'fidget_scratch',
+  'fidget_sit_stretch',
 ]
 
 // Fallback copied from art/blender/lib/rig.py BONE_NAMES (used when art/rig.json does not exist yet)

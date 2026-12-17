@@ -10,6 +10,7 @@ import {
   type FaceAtlasConfig,
   type FaceRegions,
 } from './faceAnim'
+import { ensureSmoothNormals } from './smoothNormals'
 
 export const SHAPE_KEYS = [
   'Heavy',
@@ -34,6 +35,72 @@ const SWATCH_HEX = new Map<string, string>(
 const DEFAULT_BODY_REGIONS: readonly string[] = bodyMetaJson.regions
 const STATIC_BOUNDS_CENTER = new THREE.Vector3(0, 0.9, 0)
 const STATIC_BOUNDS_RADIUS = 1.2
+
+/**
+ * P12-T10 surface kinds, one per vertex (`aSurf`): the shared material shades
+ * them differently without splitting the single draw call.
+ */
+export const CHAR_SURFACE = { cloth: 0, skin: 1, hair: 2, gloss: 3 } as const
+export type CharSurface = (typeof CHAR_SURFACE)[keyof typeof CHAR_SURFACE]
+
+/** Roughness per surface (cloth keeps the material's own). */
+export const CHARACTER_HAIR_ROUGHNESS = 0.5
+export const CHARACTER_GLOSS_ROUGHNESS = 0.42
+export const CHARACTER_SKIN_ROUGHNESS = 0.7
+/** Strength of the soft highlight ring on hair (faces turned up toward the camera). */
+export const CHARACTER_HAIR_SHEEN = 0.16
+/** Warm light added to skin in shade (a cheap stand-in for light under the skin). */
+export const CHARACTER_SKIN_WARMTH = 0.14
+/** Diffuse multiplier at the soles; fades to 1 by the hips (ground occlusion). */
+export const CHARACTER_FOOT_SHADE = 0.72
+
+/** Base surface for a wardrobe slot; skin-coloured vertices are found by palette cell. */
+export function surfaceForSlot(slot: string): CharSurface {
+  switch (slot) {
+    case 'hair':
+    case 'facial_hair':
+    case 'brows':
+      return CHAR_SURFACE.hair
+    case 'shoes':
+    case 'glasses':
+    case 'wrist':
+    case 'ears':
+      return CHAR_SURFACE.gloss
+    default:
+      return CHAR_SURFACE.cloth
+  }
+}
+
+/** Palette cells (`col,row` packed as `row*grid+col`) that hold this skin tone. */
+export function skinCellSet(skinKey: string): Set<number> {
+  const out = new Set<number>()
+  for (const key of [skinKey, `${skinKey}_shadow`, `${skinKey}_lip`, `${skinKey}_blush`]) {
+    const c = paletteCell(key)
+    if (c) out.add(c.row * PALETTE_GRID + c.col)
+  }
+  return out
+}
+
+/** Write `aSurf`: `base` everywhere, skin where the vertex samples a skin cell. */
+export function tagSurface(
+  geometry: THREE.BufferGeometry,
+  base: CharSurface,
+  skinCells: ReadonlySet<number>,
+): void {
+  const count = geometry.getAttribute('position').count
+  const surf = new Float32Array(count)
+  const uv = geometry.getAttribute('uv')
+  for (let i = 0; i < count; i += 1) {
+    let kind: number = base
+    if (uv && skinCells.size > 0) {
+      const col = Math.min(PALETTE_GRID - 1, Math.max(0, Math.floor(uv.getX(i) * PALETTE_GRID)))
+      const row = Math.min(PALETTE_GRID - 1, Math.max(0, Math.floor(uv.getY(i) * PALETTE_GRID)))
+      if (skinCells.has(row * PALETTE_GRID + col)) kind = CHAR_SURFACE.skin
+    }
+    surf[i] = kind
+  }
+  geometry.setAttribute('aSurf', new THREE.Float32BufferAttribute(surf, 1))
+}
 
 /** Resolve a palette swatch key (e.g. `'c_red'`) or raw `#RRGGBB` hex string. */
 export function resolveSwatchHex(keyOrHex: string | undefined): string | null {
@@ -78,6 +145,9 @@ let sharedCharacterMaterial: THREE.MeshStandardMaterial | null = null
  * `face_atlas.png` (alpha-tested opaque pass) and apply per-character `aFade`
  * screen-door dithering + `aSat` desaturation.
  */
+/** P12: strength of the silhouette rim light on people (0 = off). */
+export const CHARACTER_RIM = 0.28
+
 export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
   if (sharedCharacterMaterial) return sharedCharacterMaterial
 
@@ -115,9 +185,12 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           'attribute float aFaceSlot;',
           'attribute float aFade;',
           'attribute float aSat;',
+          'attribute float aSurf;',
           'varying float vFaceSlot;',
           'varying float vFade;',
           'varying float vSat;',
+          'flat varying float vSurf;',
+          'varying float vCharH;',
         ].join('\n'),
       )
       .replace(
@@ -127,6 +200,8 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           'vFaceSlot = aFaceSlot;',
           'vFade = aFade;',
           'vSat = aSat;',
+          'vSurf = aSurf;',
+          'vCharH = position.y;',
         ].join('\n'),
       )
 
@@ -139,6 +214,8 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           'varying float vFaceSlot;',
           'varying float vFade;',
           'varying float vSat;',
+          'flat varying float vSurf;',
+          'varying float vCharH;',
           'float charFadeBayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }',
           'float charFadeBayer4(vec2 a) { return charFadeBayer2(0.5 * a) * 0.25 + charFadeBayer2(a); }',
         ].join('\n'),
@@ -178,11 +255,53 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           '#endif',
           'float charSatLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));',
           'diffuseColor.rgb = mix(vec3(charSatLuma), diffuseColor.rgb, vSat);',
+          // P12-T10: soles darker, fading out by the hips (bind-pose height), so
+          // people sit on the floor and the eye goes to faces.
+          'diffuseColor.rgb *= mix(CHAR_FOOT_SHADE, 1.0, smoothstep(0.0, 0.9, vCharH));',
+          'float charSkin = 1.0 - step(0.5, abs(vSurf - 1.0));',
         ].join('\n'),
       )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        [
+          '#include <roughnessmap_fragment>',
+          'if (vSurf > 2.5) roughnessFactor = CHAR_GLOSS_R;',
+          'else if (vSurf > 1.5) roughnessFactor = CHAR_HAIR_R;',
+          'else if (vSurf > 0.5) roughnessFactor = CHAR_SKIN_R;',
+        ].join('\n'),
+      )
+      // P12: a soft rim in the surface's own colour lifts people off the floor and
+      // walls (no outline, no extra pass). Faint: it shows on silhouettes only.
+      .replace(
+        '#include <opaque_fragment>',
+        [
+          'float charRim = 1.0 - saturate(dot(normal, normalize(vViewPosition)));',
+          'vec3 charRimTint = mix(vec3(1.0), vec3(1.25, 0.85, 0.75), charSkin);',
+          'outgoingLight += diffuseColor.rgb * charRimTint * (charRim * charRim * charRim) * CHAR_RIM;',
+          // P12-T10: hair gets a soft highlight ring where it turns up toward the
+          // viewer, the classic stylised sheen; reads at any light direction.
+          'float charHair = 1.0 - step(0.5, abs(vSurf - 2.0));',
+          'float charBand = smoothstep(0.8, 0.97, dot(normal, normalize(vec3(0.0, 0.55, 0.83))));',
+          'outgoingLight += charHair * (diffuseColor.rgb * 1.4 + 0.04) * charBand * CHAR_HAIR_SHEEN;',
+          // P12-T10: skin in shade gets warm, reddish light instead of going grey.
+          'float charLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));',
+          'outgoingLight += charSkin * diffuseColor.rgb * vec3(1.0, 0.5, 0.35) * CHAR_SKIN_WARM * (1.0 - smoothstep(0.05, 0.7, charLum));',
+          '#include <opaque_fragment>',
+        ].join('\n'),
+      )
+    shader.fragmentShader = [
+      `#define CHAR_RIM ${CHARACTER_RIM.toFixed(3)}`,
+      `#define CHAR_HAIR_R ${CHARACTER_HAIR_ROUGHNESS.toFixed(3)}`,
+      `#define CHAR_GLOSS_R ${CHARACTER_GLOSS_ROUGHNESS.toFixed(3)}`,
+      `#define CHAR_SKIN_R ${CHARACTER_SKIN_ROUGHNESS.toFixed(3)}`,
+      `#define CHAR_HAIR_SHEEN ${CHARACTER_HAIR_SHEEN.toFixed(3)}`,
+      `#define CHAR_SKIN_WARM ${CHARACTER_SKIN_WARMTH.toFixed(3)}`,
+      `#define CHAR_FOOT_SHADE ${CHARACTER_FOOT_SHADE.toFixed(3)}`,
+      shader.fragmentShader,
+    ].join('\n')
   }
 
-  mat.customProgramCacheKey = () => 'character-palette-face-v1'
+  mat.customProgramCacheKey = () => 'character-palette-face-v3'
   mat.userData.faceAtlasTexture = faceAtlasTex
   mat.userData.paletteTexture = paletteTex
   sharedCharacterMaterial = mat
@@ -660,7 +779,8 @@ function normalizeForMerge(
       attrName !== 'color' &&
       attrName !== 'skinIndex' &&
       attrName !== 'skinWeight' &&
-      attrName !== 'aFaceSlot'
+      attrName !== 'aFaceSlot' &&
+      attrName !== 'aSurf'
     ) {
       geometry.deleteAttribute(attrName)
     }
@@ -1085,6 +1205,8 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
   const extraMeshes: THREE.Mesh[] = []
 
   // 1. Body (M_Palette): bake morphs -> cull hidden regions -> remap skin -> clear region IDs to white
+  // P12: crease-smoothed normals, once per loaded asset (see smoothNormals.ts).
+  ensureSmoothNormals(extractedBody.bodyGeometry)
   const bakedBody = bakeMorphGeometry(
     extractedBody.bodyGeometry,
     morphSummary,
@@ -1096,6 +1218,8 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
   const skinPairs = buildSkinUvPairs(appearance.skin, appearance.face.blush ?? true)
   if (bodyUv) remapCellUvsInPlace(bodyUv, skinPairs)
   fillWhiteVertexColor(filteredBody)
+  const skinCells = skinCellSet(appearance.skin)
+  tagSurface(filteredBody, CHAR_SURFACE.cloth, skinCells)
   normalizeForMerge(filteredBody, 0)
   toMerge.push(filteredBody)
 
@@ -1105,6 +1229,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
 
   for (const part of activeParts) {
     const { geometry: srcGeom, isSkinned, morphTargetDictionary } = extractPartMesh(part.asset)
+    ensureSmoothNormals(srcGeom)
     const kind = part.meta?.kind ?? (isSkinned ? 'skinned' : 'rigid')
     const baseMeta = part.meta?.bases?.[base]
     const swatches: TintSwatches = {
@@ -1121,6 +1246,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
         if (part.slot === 'hair') remapCellUvsInPlace(uv, hairPairs)
         remapCellUvsInPlace(uv, skinPairs)
       }
+      tagSurface(partGeom, surfaceForSlot(part.slot), skinCells)
       normalizeForMerge(partGeom, 0)
       toMerge.push(partGeom)
     } else {
@@ -1141,6 +1267,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
           if (part.slot === 'hair') remapCellUvsInPlace(uv, hairPairs)
           remapCellUvsInPlace(uv, skinPairs)
         }
+        tagSurface(partGeom, surfaceForSlot(part.slot), skinCells)
         normalizeForMerge(partGeom, 0)
         toMerge.push(partGeom)
       } else {
@@ -1159,6 +1286,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
           if (part.slot === 'hair') remapCellUvsInPlace(uv, hairPairs)
           remapCellUvsInPlace(uv, skinPairs)
         }
+        tagSurface(partGeom, surfaceForSlot(part.slot), skinCells)
         normalizeForMerge(partGeom, 0)
         const vCount = partGeom.getAttribute('position').count
         partGeom.setAttribute('aFade', new THREE.Float32BufferAttribute(new Float32Array(vCount).fill(1), 1))
@@ -1207,6 +1335,13 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
 
     const bakedFaceRgb = bakeFaceVertexColors(faceOrigColors, eyeHex, browHex, lipHex)
     bakedFace.setAttribute('color', new THREE.Float32BufferAttribute(bakedFaceRgb, 3))
+    bakedFace.setAttribute(
+      'aSurf',
+      new THREE.Float32BufferAttribute(
+        new Float32Array(bakedFace.getAttribute('position').count).fill(CHAR_SURFACE.skin),
+        1,
+      ),
+    )
     normalizeForMerge(bakedFace, 1)
     toMerge.push(bakedFace)
   }

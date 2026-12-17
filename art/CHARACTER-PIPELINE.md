@@ -23,7 +23,7 @@ contract (bone table, shape-key names). Changing anything here after P07a is exp
 | `public/assets/models/wardrobe/<item>.glb` | file name | rigid accessory / rigid hair: mesh only, authored in rest-pose character space (no armature) |
 | `public/assets/models/wardrobe/<item>.meta.json` | – | see §5 |
 | `public/assets/anim/library.glb` + `library.json` | `library` | armature only (no mesh), one glTF animation per clip |
-| `public/assets/textures/face_atlas.png` | – | 512², 8 × 8 cells of 64 px |
+| `public/assets/textures/face_atlas.png` | – | 512², 8 × 8 cells of 64 px; row 6 (P12) holds runtime mouth shapes (`mouth_talk_a/b`, `mouth_frown`), not wardrobe choices |
 
 Item ids / file stems are `slot_name_NN` (`top_tshirt_crew_01`); per-base files add `_f` / `_m`; hair hat-cut
 variants add `_hatcut`. **Item ids are permanent**: retire with `"retired": true`, never rename or delete.
@@ -85,9 +85,17 @@ Heavy 0..0.8, Slim 0..0.6, Muscle 0..0.8, Chest/Hips/Shoulders 0..1).
 
 ## 6. Animation clips
 Clip names (exactly): `idle walk carry_walk sit_idle sit_type sit_read sit_phone stand_talk_a stand_talk_b wave think drink
-sleep_desk sleep_bed sofa_sit pingpong arcade karaoke elevator_wait celebrate frustrated`.
-- Rotation tracks for bones + a location track for `Hips` only. `Root` never moves (in place). 15 fps keys. Loops 1–3 s
-  (one-shots `wave celebrate frustrated` ≤ 2.5 s, still end in their start pose).
+sleep_desk sleep_bed sofa_sit pingpong arcade karaoke elevator_wait celebrate frustrated`, plus the fidgets (P12-T11)
+`fidget_stretch fidget_watch fidget_scratch fidget_sit_stretch`. Fidgets are not poses: the renderer slips one into a long
+`idle` / `elevator_wait` (standing ones) or `sit_idle` / `sit_type` (the seated one) every 15–40 s (seated 1.5× longer),
+only when nothing shows in the hands. They start and end on a neutral stand or seat; arm poses were placed by probing
+hand positions in Blender (wrist in front of the chest for the watch, at the temple for the scratch).
+- Rotation tracks for bones + a location track for `Hips` only. `Root` never moves (in place). 30 fps keys (P12; were 15).
+  Loops 1–3 s, except `idle` (6 s, P12: a full weight shift left → right → left); one-shots `wave celebrate frustrated`
+  ≤ 2.5 s (fidgets ≤ 3 s), still end in their start pose.
+- Standing clips set `plant_feet` (P12): `lib/anim.plant_feet` solves both legs analytically after the FK pose, so the
+  hips can sway, drop and roll while the ankles stay planted (`stance`, `toe_out`), knees bend forward over the toes and
+  never lock (`soft_knees`). `_weight(side)` in `gen_anims.py` is the shared contrapposto pose.
 - Walk: `speedMps` 1.3 at timeScale 1 (stride length × cadence), feet do not slide.
 - Seated clips (`sit_*`, `sofa_sit`, `sleep_desk`): the character origin is the **seat centre on the floor**; the bottom of
   the pelvis rests at 0.45 m (sofa 0.42), thighs forward (+Z in glTF), feet on the floor. Desk top is at 0.74 m,

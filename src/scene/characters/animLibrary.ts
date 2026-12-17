@@ -53,7 +53,7 @@ const SOFA_SEAT_HEIGHT = 0.42
 const BED_MATTRESS_HEIGHT = 0.4
 
 export const CLIP_META: Readonly<Record<string, AnimClipMeta>> = {
-  idle: { clip: 'idle', loop: true, duration: 3.0 },
+  idle: { clip: 'idle', loop: true, duration: 6.0 },
   walk: { clip: 'walk', loop: true, duration: 1.0, speedMps: 1.3 },
   carry_walk: { clip: 'carry_walk', loop: true, duration: 1.0, speedMps: 1.3 },
   sit_idle: { clip: 'sit_idle', loop: true, duration: 3.0, seated: true, seatHeight: CHAIR_SEAT_HEIGHT },
@@ -63,6 +63,16 @@ export const CLIP_META: Readonly<Record<string, AnimClipMeta>> = {
   stand_talk_a: { clip: 'stand_talk_a', loop: true, duration: 2.4 },
   stand_talk_b: { clip: 'stand_talk_b', loop: true, duration: 2.4 },
   wave: { clip: 'wave', loop: false, duration: 1.8 },
+  fidget_stretch: { clip: 'fidget_stretch', loop: false, duration: 3.0 },
+  fidget_watch: { clip: 'fidget_watch', loop: false, duration: 2.6 },
+  fidget_scratch: { clip: 'fidget_scratch', loop: false, duration: 2.6 },
+  fidget_sit_stretch: {
+    clip: 'fidget_sit_stretch',
+    loop: false,
+    duration: 3.0,
+    seated: true,
+    seatHeight: CHAIR_SEAT_HEIGHT,
+  },
   think: { clip: 'think', loop: true, duration: 2.4 },
   drink: { clip: 'drink', loop: true, duration: 2.4 },
   sleep_desk: {

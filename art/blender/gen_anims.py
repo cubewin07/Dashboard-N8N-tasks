@@ -1,6 +1,6 @@
 """Procedural / keyframed animation library for the shared character rig (P07a-T06).
 
-Authors the 21 clips required by art/CHARACTER-PIPELINE.md §6 using the keyframe DSL
+Authors the 25 clips required by art/CHARACTER-PIPELINE.md §6 using the keyframe DSL
 in art/blender/lib/anim.py, samples at 30 fps, bakes 15 fps keys onto Blender
 Actions + NLA tracks, and exports a skeleton-only GLB (`library`).
 
@@ -33,13 +33,49 @@ _SIT_BASE = {
     "RightForeArm": ForeArm(bend=64.0),
 }
 
-# Reusable standing idle arms
+# Reusable standing idle arms (P12: softer elbows, wrists turned in, fingers relaxed)
 _STAND_ARMS = {
-    "LeftArm": Arm(fwd=2.0, out=6.0, twist=4.0),
-    "RightArm": Arm(fwd=2.0, out=6.0, twist=4.0),
-    "LeftForeArm": ForeArm(bend=16.0),
-    "RightForeArm": ForeArm(bend=16.0),
+    "LeftArm": Arm(fwd=3.0, out=7.0, twist=10.0),
+    "RightArm": Arm(fwd=3.0, out=7.0, twist=10.0),
+    "LeftForeArm": ForeArm(bend=20.0, twist=-8.0),
+    "RightForeArm": ForeArm(bend=20.0, twist=-8.0),
+    "LeftHand": Hand(pitch=8.0),
+    "RightHand": Hand(pitch=8.0),
 }
+
+
+def _weight(side, shift=0.028, drop=0.004, roll=4.0, yaw=2.5):
+    """P12 contrapposto: weight on `side` ("Left"/"Right"). Hips slide over the standing
+    leg and drop on the free side; the spine leans back over them so the shoulders tilt
+    the other way and the head stays level. Use with `plant_feet=True`: the IK straightens
+    the standing leg and bends the free knee."""
+    s = 1.0 if side == "Left" else -1.0
+    return {
+        "_hips": (s * shift, 0.0, -drop),
+        "Hips": (0.0, -s * roll, -s * yaw),
+        "Spine": (0.0, s * roll * 0.65, s * yaw * 0.4),
+        "Spine1": (0.0, s * roll * 0.45, s * yaw * 0.3),
+        "Spine2": (0.0, s * roll * 0.35, 0.0),
+        "Neck": (0.0, -s * roll * 0.25, 0.0),
+        "Head": (0.0, -s * roll * 0.2, 0.0),
+    }
+
+
+def _merge(*poses):
+    out = {}
+    for p in poses:
+        out.update(p)
+    return out
+
+
+def _breath(cycles, amp=1.0):
+    """Breathing (P12): chest rises and falls, the shoulders follow a touch later."""
+    return [
+        Layer("Spine1", 0, -0.8 * amp, cycles=cycles),
+        Layer("Spine2", 0, -1.1 * amp, cycles=cycles),
+        Layer("LeftShoulder", 1, -0.9 * amp, cycles=cycles, phase=0.6),
+        Layer("RightShoulder", 1, 0.9 * amp, cycles=cycles, phase=0.6),
+    ]
 
 
 def _walk_clip(name, carrying=False):
@@ -191,26 +227,37 @@ def _walk_clip(name, carrying=False):
 
 
 def build_clips():
-    """Return the ordered list of all 21 Clips."""
+    """Return the ordered list of all 25 Clips (21 poses + 4 fidgets)."""
     clips = []
 
-    # 1. idle (3.0 s)
+    # 1. idle (6.0 s, P12): weight on the left leg, a slow shift onto the right, back again.
+    # Arms trail the hips a little (overlap), the head drifts and glances, chest breathes.
+    def idle_key(side, head, arm_l=0.0, arm_r=0.0):
+        w = _weight(side)
+        return _merge(w, {
+            "Head": (head[0], w["Head"][1], head[1]),
+            "LeftArm": Arm(fwd=3.0 + arm_l, out=7.0, twist=10.0),
+            "RightArm": Arm(fwd=3.0 + arm_r, out=7.0, twist=10.0),
+        })
+
     clips.append(Clip(
         name="idle",
-        duration=3.0,
+        duration=6.0,
         loop=True,
+        plant_feet=True,
         base=_STAND_ARMS,
         keys=[
-            (0.0, {"Hips": (0.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0)}),
-            (1.0, {"Hips": (0.0, 1.5, 2.0), "Spine": (0.0, -1.5, -1.5), "Head": (1.5, 0.0, 4.0)}),
-            (2.0, {"Hips": (0.0, -1.5, -2.0), "Spine": (0.0, 1.5, 1.5), "Head": (-1.0, 0.0, -4.0)}),
-            (3.0, {"Hips": (0.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0)}),
+            (0.0, idle_key("Left", (0.0, 3.0))),
+            (1.4, idle_key("Left", (2.0, -6.0), arm_l=1.0)),
+            (2.3, idle_key("Left", (1.0, -5.0))),
+            (3.2, idle_key("Right", (-1.0, -2.0), arm_l=-2.0, arm_r=2.0)),
+            (4.4, idle_key("Right", (2.5, 7.0), arm_r=1.0)),
+            (5.2, idle_key("Right", (0.5, 5.0))),
+            (6.0, idle_key("Left", (0.0, 3.0))),
         ],
-        layers=[
-            Layer("Spine1", 0, 1.2, cycles=2),
-            Layer("Spine2", 0, 1.5, cycles=2),
-            Layer("LeftArm", 1, 1.2, cycles=2),
-            Layer("RightArm", 1, 1.2, cycles=2),
+        layers=_breath(cycles=2) + [
+            Layer("LeftForeArm", 0, 1.5, cycles=2, phase=1.2),
+            Layer("RightForeArm", 0, 1.5, cycles=2, phase=1.6),
         ],
     ))
 
@@ -336,6 +383,8 @@ def build_clips():
         name="stand_talk_a",
         duration=2.4,
         loop=True,
+        plant_feet=True,
+        layers=_breath(cycles=1, amp=0.7),
         keys=[
             (0.0, {
                 "Hips": (0.0, 0.0, 2.0), "Spine": (2.0, 0.0, -2.0), "Head": (0.0, 0.0, 4.0),
@@ -365,7 +414,10 @@ def build_clips():
         name="stand_talk_b",
         duration=2.4,
         loop=True,
+        plant_feet=True,
+        layers=_breath(cycles=1, amp=0.7),
         base={
+            "_hips": (-0.022, 0.0, -0.008),
             "Hips": (0.0, 2.0, -5.0),
             "LeftArm": Arm(fwd=8.0, out=12.0, twist=20.0),
             "LeftForeArm": ForeArm(bend=68.0),
@@ -395,6 +447,7 @@ def build_clips():
         name="wave",
         duration=1.8,
         loop=False,
+        plant_feet=True,
         base={
             "LeftArm": Arm(fwd=2.0, out=6.0, twist=4.0),
             "LeftForeArm": ForeArm(bend=16.0),
@@ -411,6 +464,7 @@ def build_clips():
 
     # 11. think (2.4 s) - right hand at chin, weight on one leg
     think_base = {
+        "_hips": (-0.03, 0.0, -0.01),
         "Hips": (0.0, 3.0, -4.0),
         "LeftArm": Arm(fwd=18.0, out=10.0, twist=30.0),
         "LeftForeArm": ForeArm(bend=88.0),
@@ -421,6 +475,7 @@ def build_clips():
         name="think",
         duration=2.4,
         loop=True,
+        plant_feet=True,
         base=think_base,
         keys=[
             (0.0, {"Spine": (2.0, -2.0, 3.0), "Head": (6.0, -5.0, 6.0)}),
@@ -432,13 +487,16 @@ def build_clips():
 
     # 12. drink (2.4 s) - right hand lifts cup to mouth, pauses, lowers
     drink_base = {
-        "LeftArm": Arm(fwd=2.0, out=6.0, twist=4.0),
-        "LeftForeArm": ForeArm(bend=18.0),
+        **_weight("Left", shift=0.022, roll=3.0),
+        "LeftArm": Arm(fwd=3.0, out=7.0, twist=10.0),
+        "LeftForeArm": ForeArm(bend=20.0, twist=-8.0),
+        "LeftHand": Hand(pitch=8.0),
     }
     clips.append(Clip(
         name="drink",
         duration=2.4,
         loop=True,
+        plant_feet=True,
         base=drink_base,
         keys=[
             (0.0, {"Spine": (0.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0), "RightArm": Arm(fwd=24.0, out=10.0, twist=16.0), "RightForeArm": ForeArm(bend=76.0)}),
@@ -603,6 +661,7 @@ def build_clips():
         name="arcade",
         duration=1.6,
         loop=True,
+        plant_feet=True,
         base=arcade_base,
         keys=[
             (0.0, {"_hips": (0.0, 0.0, -0.005), "LeftUpLeg": (-6.0, 0.0, 2.0), "LeftLeg": (12.0, 0.0, 0.0), "LeftFoot": (-6.0, 0.0, 0.0), "RightUpLeg": (-6.0, 0.0, -2.0), "RightLeg": (12.0, 0.0, 0.0), "RightFoot": (-6.0, 0.0, 0.0)}),
@@ -624,6 +683,7 @@ def build_clips():
         name="karaoke",
         duration=2.0,
         loop=True,
+        plant_feet=True,
         base={
             "RightArm": Arm(fwd=62.0, out=6.0, twist=34.0),
             "RightForeArm": ForeArm(bend=116.0),
@@ -662,22 +722,29 @@ def build_clips():
         ],
     ))
 
-    # 19. elevator_wait (3.0 s)
+    # 19. elevator_wait (3.0 s, P12): weight on one leg, glance up at the floor number,
+    # check the watch, settle back.
+    ew_rest = {"LeftArm": Arm(fwd=3.0, out=7.0, twist=10.0), "LeftForeArm": ForeArm(bend=20.0, twist=-8.0)}
+    ew_watch = {"LeftArm": Arm(fwd=32.0, out=8.0, twist=44.0), "LeftForeArm": ForeArm(bend=96.0)}
     clips.append(Clip(
         name="elevator_wait",
         duration=3.0,
         loop=True,
+        plant_feet=True,
         base={
-            "RightArm": Arm(fwd=2.0, out=6.0, twist=4.0),
-            "RightForeArm": ForeArm(bend=16.0),
+            **_weight("Right", shift=0.024, roll=3.5),
+            "RightArm": Arm(fwd=3.0, out=7.0, twist=10.0),
+            "RightForeArm": ForeArm(bend=20.0, twist=-8.0),
+            "RightHand": Hand(pitch=8.0),
         },
         keys=[
-            (0.0, {"Hips": (0.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0), "LeftArm": Arm(fwd=2.0, out=6.0, twist=4.0), "LeftForeArm": ForeArm(bend=16.0)}),
-            (0.7, {"Hips": (0.0, 1.5, 2.0), "Head": (-18.0, 0.0, -4.0), "LeftArm": Arm(fwd=2.0, out=6.0, twist=4.0), "LeftForeArm": ForeArm(bend=16.0)}),
-            (1.4, {"Hips": (0.0, -1.5, -2.0), "Head": (15.0, 0.0, 14.0), "LeftArm": Arm(fwd=32.0, out=8.0, twist=44.0), "LeftForeArm": ForeArm(bend=96.0)}),
-            (2.0, {"Hips": (0.0, -1.5, -2.0), "Head": (16.0, 0.0, 14.0), "LeftArm": Arm(fwd=32.0, out=8.0, twist=44.0), "LeftForeArm": ForeArm(bend=96.0)}),
-            (3.0, {"Hips": (0.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0), "LeftArm": Arm(fwd=2.0, out=6.0, twist=4.0), "LeftForeArm": ForeArm(bend=16.0)}),
+            (0.0, {"Head": (0.0, 0.7, 0.0), **ew_rest}),
+            (0.7, {"Head": (-16.0, 0.7, -4.0), **ew_rest}),
+            (1.4, {"Head": (15.0, 0.7, 14.0), **ew_watch}),
+            (2.0, {"Head": (16.0, 0.7, 14.0), **ew_watch}),
+            (3.0, {"Head": (0.0, 0.7, 0.0), **ew_rest}),
         ],
+        layers=_breath(cycles=1, amp=0.8),
     ))
 
     # 20. celebrate (1.8 s, one-shot, eyes="happy")
@@ -730,6 +797,7 @@ def build_clips():
         name="frustrated",
         duration=2.0,
         loop=False,
+        plant_feet=True,
         keys=[
             (0.0, {
                 "_hips": (0.0, 0.0, 0.0), "Spine": (0.0, 0.0, 0.0), "Spine1": (0.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0),
@@ -761,6 +829,119 @@ def build_clips():
                 "LeftArm": Arm(fwd=2.0, out=6.0, twist=4.0), "LeftForeArm": ForeArm(bend=16.0),
                 "RightArm": Arm(fwd=2.0, out=6.0, twist=4.0), "RightForeArm": ForeArm(bend=16.0),
             }),
+        ],
+    ))
+
+    # 22-25. Fidgets (P12-T11): short one-shots the renderer slips into long idles and
+    # seated work now and then, so nobody loops the same breath for minutes. Each starts
+    # and ends on a neutral stand or seat; the crossfade covers the joins.
+    stand0 = _merge(_weight("Left", shift=0.02, roll=3.0), _STAND_ARMS)
+
+    def stand(extra):
+        return _merge(stand0, extra)
+
+    clips.append(Clip(
+        name="fidget_stretch",
+        duration=3.0,
+        loop=False,
+        plant_feet=True,
+        keys=[
+            (0.0, stand({})),
+            (0.7, stand({
+                "_hips": (0.0, 0.0, 0.004), "Spine": (-5.0, 0.0, 0.0), "Spine1": (-4.0, 0.0, 0.0),
+                "Spine2": (-3.0, 0.0, 0.0), "Head": (-12.0, 0.0, 0.0),
+                "LeftArm": Arm(fwd=150.0, out=14.0, twist=0.0), "LeftForeArm": ForeArm(bend=36.0),
+                "RightArm": Arm(fwd=150.0, out=14.0, twist=0.0), "RightForeArm": ForeArm(bend=36.0),
+                "LeftHand": Hand(pitch=-20.0), "RightHand": Hand(pitch=-20.0),
+            })),
+            (1.3, stand({
+                "_hips": (0.0, 0.0, 0.006), "Spine": (-6.0, 5.0, 0.0), "Spine1": (-4.0, 4.0, 0.0),
+                "Spine2": (-3.0, 3.0, 0.0), "Head": (-10.0, 3.0, 0.0),
+                "LeftArm": Arm(fwd=166.0, out=12.0, twist=0.0), "LeftForeArm": ForeArm(bend=22.0),
+                "RightArm": Arm(fwd=166.0, out=12.0, twist=0.0), "RightForeArm": ForeArm(bend=22.0),
+                "LeftHand": Hand(pitch=-28.0), "RightHand": Hand(pitch=-28.0),
+            })),
+            (1.9, stand({
+                "_hips": (0.0, 0.0, 0.006), "Spine": (-6.0, -5.0, 0.0), "Spine1": (-4.0, -4.0, 0.0),
+                "Spine2": (-3.0, -3.0, 0.0), "Head": (-10.0, -3.0, 0.0),
+                "LeftArm": Arm(fwd=166.0, out=12.0, twist=0.0), "LeftForeArm": ForeArm(bend=22.0),
+                "RightArm": Arm(fwd=166.0, out=12.0, twist=0.0), "RightForeArm": ForeArm(bend=22.0),
+                "LeftHand": Hand(pitch=-28.0), "RightHand": Hand(pitch=-28.0),
+            })),
+            (2.5, stand({
+                "_hips": (0.0, 0.0, -0.006), "Spine": (2.0, 0.0, 0.0), "Head": (3.0, 0.0, 0.0),
+                "LeftArm": Arm(fwd=6.0, out=24.0, twist=8.0), "LeftForeArm": ForeArm(bend=18.0),
+                "RightArm": Arm(fwd=6.0, out=24.0, twist=8.0), "RightForeArm": ForeArm(bend=18.0),
+            })),
+            (3.0, stand({})),
+        ],
+    ))
+
+    watch = {
+        "Spine": (3.0, 0.0, 2.0), "Neck": (10.0, 0.0, 2.0), "Head": (22.0, 0.0, 5.0),
+        "LeftArm": Arm(fwd=15.0, out=10.0, twist=45.0), "LeftForeArm": ForeArm(bend=115.0, twist=-20.0),
+        "LeftHand": Hand(pitch=-10.0, roll=10.0),
+    }
+    clips.append(Clip(
+        name="fidget_watch",
+        duration=2.6,
+        loop=False,
+        plant_feet=True,
+        keys=[
+            (0.0, stand({})),
+            (0.6, stand(watch)),
+            (1.6, stand(_merge(watch, {"Head": (23.0, 0.0, 3.0), "LeftForeArm": ForeArm(bend=118.0, twist=-20.0)}))),
+            (2.1, stand({"Head": (2.0, 0.0, 4.0), "LeftArm": Arm(fwd=8.0, out=8.0, twist=12.0), "LeftForeArm": ForeArm(bend=30.0)})),
+            (2.6, stand({})),
+        ],
+    ))
+
+    scratch = {
+        "Spine": (2.0, 2.0, -3.0), "Neck": (6.0, 2.0, 0.0), "Head": (8.0, 4.0, -4.0),
+        "RightArm": Arm(fwd=25.0, out=140.0, twist=-50.0), "RightForeArm": ForeArm(bend=130.0),
+        "RightHand": Hand(pitch=-10.0),
+    }
+    clips.append(Clip(
+        name="fidget_scratch",
+        duration=2.6,
+        loop=False,
+        plant_feet=True,
+        keys=[
+            (0.0, stand({})),
+            (0.6, stand(scratch)),
+            (0.85, stand(_merge(scratch, {"RightForeArm": ForeArm(bend=124.0, yaw=5.0)}))),
+            (1.1, stand(_merge(scratch, {"RightForeArm": ForeArm(bend=134.0, yaw=-5.0)}))),
+            (1.35, stand(_merge(scratch, {"RightForeArm": ForeArm(bend=124.0, yaw=5.0)}))),
+            (1.6, stand(_merge(scratch, {"RightForeArm": ForeArm(bend=132.0)}))),
+            (2.1, stand({"Head": (2.0, -2.0, -2.0), "RightArm": Arm(fwd=10.0, out=14.0, twist=12.0), "RightForeArm": ForeArm(bend=28.0)})),
+            (2.6, stand({})),
+        ],
+    ))
+
+    sit_up = {
+        "Spine": (-8.0, 0.0, 0.0), "Spine1": (-5.0, 0.0, 0.0), "Spine2": (-3.0, 0.0, 0.0),
+        "Head": (-12.0, 0.0, 0.0),
+        "LeftArm": Arm(fwd=160.0, out=14.0, twist=0.0), "LeftForeArm": ForeArm(bend=28.0),
+        "RightArm": Arm(fwd=160.0, out=14.0, twist=0.0), "RightForeArm": ForeArm(bend=28.0),
+        "LeftHand": Hand(pitch=-22.0), "RightHand": Hand(pitch=-22.0),
+    }
+    clips.append(Clip(
+        name="fidget_sit_stretch",
+        duration=3.0,
+        loop=False,
+        seated=True,
+        base=_SIT_BASE,
+        keys=[
+            (0.0, {"Spine": (2.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0)}),
+            (0.8, sit_up),
+            (1.4, _merge(sit_up, {"Spine": (-9.0, 4.0, 0.0), "Head": (-10.0, 2.0, 4.0)})),
+            (2.0, _merge(sit_up, {"Spine": (-9.0, -4.0, 0.0), "Head": (-10.0, -2.0, -4.0)})),
+            (2.5, {
+                "Spine": (0.0, 0.0, 0.0), "Head": (2.0, 0.0, 0.0),
+                "LeftArm": Arm(fwd=14.0, out=22.0, twist=10.0), "LeftForeArm": ForeArm(bend=50.0),
+                "RightArm": Arm(fwd=14.0, out=22.0, twist=10.0), "RightForeArm": ForeArm(bend=50.0),
+            }),
+            (3.0, {"Spine": (2.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0)}),
         ],
     ))
 

@@ -31,6 +31,9 @@
     "mouth_03": [2, 5],
     "mouth_04": [3, 5],
     "mouth_05": [4, 5],
-    "mouth_06": [5, 5]
+    "mouth_06": [5, 5],
+    "mouth_talk_a": [0, 6],
+    "mouth_talk_b": [1, 6],
+    "mouth_frown": [2, 6]
   }
 }

@@ -3,7 +3,7 @@
     {
       "clip": "idle",
       "loop": true,
-      "duration": 3.0
+      "duration": 6.0
     },
     {
       "clip": "walk",
@@ -115,6 +115,27 @@
       "clip": "frustrated",
       "loop": false,
       "duration": 2.0
+    },
+    {
+      "clip": "fidget_stretch",
+      "loop": false,
+      "duration": 3.0
+    },
+    {
+      "clip": "fidget_watch",
+      "loop": false,
+      "duration": 2.6
+    },
+    {
+      "clip": "fidget_scratch",
+      "loop": false,
+      "duration": 2.6
+    },
+    {
+      "clip": "fidget_sit_stretch",
+      "loop": false,
+      "duration": 3.0,
+      "seated": true
     }
   ]
 }
