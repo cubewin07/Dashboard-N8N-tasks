@@ -7,7 +7,12 @@ import {
   BLINK_MIN_INTERVAL_S,
   createBlinkState,
   createFaceRegions,
+  createMouthState,
+  DEFAULT_FACE_ATLAS,
+  MOUTH_CELLS,
+  mouthModeForClip,
   stepBlink,
+  stepMouth,
   type EyeState,
 } from '../faceAnim'
 
@@ -154,5 +159,48 @@ describe('faceAnim (P07b-T10)', () => {
     const b = createBlinkState('bob')
     expect(a1.timeLeft).toBe(a2.timeLeft)
     expect(a1.timeLeft).not.toBe(b.timeLeft)
+  })
+})
+
+describe('mouth (P12)', () => {
+  it('maps clips to mouth modes', () => {
+    expect(mouthModeForClip('stand_talk_a')).toBe('talk')
+    expect(mouthModeForClip('sit_phone')).toBe('talk')
+    expect(mouthModeForClip('karaoke')).toBe('sing')
+    expect(mouthModeForClip('celebrate')).toBe('grin')
+    expect(mouthModeForClip('frustrated')).toBe('frown')
+    expect(mouthModeForClip('idle')).toBeNull()
+  })
+
+  it('flaps through real atlas cells while talking, with pauses, deterministically', () => {
+    const a = createMouthState('emp_1')
+    const b = createMouthState('emp_1')
+    const seen = new Set<string | null>()
+    const seq: (string | null)[] = []
+    for (let i = 0; i < 300; i += 1) {
+      const cell = stepMouth(a, 1 / 30, 'talk')
+      seen.add(cell)
+      seq.push(cell)
+      expect(stepMouth(b, 1 / 30, 'talk')).toBe(cell)
+      if (cell) expect(DEFAULT_FACE_ATLAS.cells[cell]).toBeDefined()
+    }
+    expect(seen.has(MOUTH_CELLS.talkOpen)).toBe(true)
+    expect(seen.has(MOUTH_CELLS.talkSmall)).toBe(true)
+    expect(seen.has(null)).toBe(true)
+    // It changes shape many times in 10 s, but not every frame.
+    const changes = seq.filter((c, i) => i > 0 && c !== seq[i - 1]).length
+    expect(changes).toBeGreaterThan(30)
+    expect(changes).toBeLessThan(200)
+  })
+
+  it('holds expressions, returns to the own mouth, and freezes at dt 0', () => {
+    const m = createMouthState('emp_2')
+    expect(stepMouth(m, 0.1, 'grin')).toBe(MOUTH_CELLS.grin)
+    expect(stepMouth(m, 0.1, 'frown')).toBe(MOUTH_CELLS.frown)
+    expect(DEFAULT_FACE_ATLAS.cells[MOUTH_CELLS.frown]).toBeDefined()
+    expect(stepMouth(m, 0.1, null)).toBeNull()
+    const t = createMouthState('emp_3')
+    const first = stepMouth(t, 0.01, 'talk')
+    for (let i = 0; i < 20; i += 1) expect(stepMouth(t, 0, 'talk')).toBe(first)
   })
 })

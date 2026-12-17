@@ -320,3 +320,94 @@ export function stepBlink(
   state.current = phaseToEyeState(state.phase)
   return state.current
 }
+
+/**
+ * P12: what the mouth does for a clip. `talk` flaps between open shapes in
+ * syllable-length bursts with pauses (talking, on the phone), `sing` holds longer
+ * open notes (karaoke), `grin` / `frown` hold one expression (celebrate /
+ * frustrated). null = the person's own mouth from their look.
+ */
+export type MouthMode = 'talk' | 'sing' | 'grin' | 'frown' | null
+
+export function mouthModeForClip(clip: string): MouthMode {
+  switch (clip) {
+    case 'stand_talk_a':
+    case 'stand_talk_b':
+    case 'sit_phone':
+      return 'talk'
+    case 'karaoke':
+      return 'sing'
+    case 'celebrate':
+      return 'grin'
+    case 'frustrated':
+      return 'frown'
+    default:
+      return null
+  }
+}
+
+/** Atlas cells the mouth modes use (`face-atlas.json` row 6, plus the open smile). */
+export const MOUTH_CELLS = {
+  talkSmall: 'mouth_talk_a',
+  talkOpen: 'mouth_talk_b',
+  grin: 'mouth_03',
+  frown: 'mouth_frown',
+} as const
+
+export interface MouthState {
+  /** Cell shown now, or null for the person's own mouth. */
+  cell: string | null
+  timeLeft: number
+  rngState: number
+}
+
+export function createMouthState(seed: string | number): MouthState {
+  return { cell: null, timeLeft: 0, rngState: hashSeed(`${seed}:mouth`) }
+}
+
+function mouthRandom(state: MouthState): number {
+  let t = (state.rngState = (state.rngState + 0x6d2b79f5) >>> 0)
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+
+/**
+ * Advance the mouth by `dt` and return the cell to show (null = own mouth).
+ * Deterministic per person (seeded), frozen at `dt` 0.
+ */
+export function stepMouth(state: MouthState, dt: number, mode: MouthMode): string | null {
+  if (mode === null) {
+    state.cell = null
+    state.timeLeft = 0
+    return null
+  }
+  if (mode === 'grin' || mode === 'frown') {
+    state.cell = mode === 'grin' ? MOUTH_CELLS.grin : MOUTH_CELLS.frown
+    state.timeLeft = 0
+    return state.cell
+  }
+  state.timeLeft -= Math.max(0, dt)
+  if (state.timeLeft > 0) return state.cell
+  const r = mouthRandom(state)
+  if (mode === 'talk') {
+    if (state.cell !== null && r < 0.16) {
+      // A breath between phrases.
+      state.cell = null
+      state.timeLeft = 0.25 + mouthRandom(state) * 0.4
+    } else {
+      // Syllables: alternate the two open shapes, closing briefly now and then.
+      const roll = mouthRandom(state)
+      state.cell =
+        state.cell === MOUTH_CELLS.talkOpen
+          ? roll < 0.7 ? MOUTH_CELLS.talkSmall : null
+          : roll < 0.75 ? MOUTH_CELLS.talkOpen : MOUTH_CELLS.talkSmall
+      state.timeLeft = 0.07 + mouthRandom(state) * 0.11
+    }
+  } else {
+    // Singing: long open notes, short breaths.
+    state.cell = state.cell === null || r < 0.3 ? MOUTH_CELLS.talkOpen : r < 0.6 ? MOUTH_CELLS.talkSmall : null
+    state.timeLeft = state.cell === null ? 0.12 + r * 0.1 : 0.22 + mouthRandom(state) * 0.35
+  }
+  return state.cell
+}

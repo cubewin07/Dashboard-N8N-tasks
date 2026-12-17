@@ -23,7 +23,7 @@ contract (bone table, shape-key names). Changing anything here after P07a is exp
 | `public/assets/models/wardrobe/<item>.glb` | file name | rigid accessory / rigid hair: mesh only, authored in rest-pose character space (no armature) |
 | `public/assets/models/wardrobe/<item>.meta.json` | – | see §5 |
 | `public/assets/anim/library.glb` + `library.json` | `library` | armature only (no mesh), one glTF animation per clip |
-| `public/assets/textures/face_atlas.png` | – | 512², 8 × 8 cells of 64 px |
+| `public/assets/textures/face_atlas.png` | – | 512², 8 × 8 cells of 64 px; row 6 (P12) holds runtime mouth shapes (`mouth_talk_a/b`, `mouth_frown`), not wardrobe choices |
 
 Item ids / file stems are `slot_name_NN` (`top_tshirt_crew_01`); per-base files add `_f` / `_m`; hair hat-cut
 variants add `_hatcut`. **Item ids are permanent**: retire with `"retired": true`, never rename or delete.

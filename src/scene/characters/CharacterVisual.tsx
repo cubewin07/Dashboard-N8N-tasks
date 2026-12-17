@@ -26,7 +26,17 @@ import {
 } from './assemble'
 import { effectiveLimits, mapBodySliders, type WardrobeLimitMeta } from './bodyMap'
 import { DEFAULT_CATALOG, getCatalogItem, type Catalog, type CatalogItem } from './catalog'
-import { applyFaceCells, createBlinkState, stepBlink, type BlinkState, type EyeState } from './faceAnim'
+import {
+  applyFaceCells,
+  createBlinkState,
+  createMouthState,
+  mouthModeForClip,
+  stepBlink,
+  stepMouth,
+  type BlinkState,
+  type EyeState,
+  type MouthState,
+} from './faceAnim'
 import { generateAppearance } from './generate'
 import { CharacterLodScheduler } from './lod'
 import {
@@ -137,6 +147,9 @@ interface CharacterSlot {
   gazeEased: number
   blink: BlinkState
   lastEyeState: EyeState | null
+  /** P12: talking / singing / reacting mouth, and the cell last written (null = own). */
+  mouth: MouthState
+  lastMouthCell: string | null
   fade: number
   sat: number
   ring: number
@@ -728,6 +741,8 @@ export class CharacterPeople implements PersonVisualSystem {
       gazeTarget: 0,
       gazeEased: 0,
       blink: createBlinkState(id),
+      mouth: createMouthState(id),
+      lastMouthCell: null,
       lastEyeState: null,
       fade: 1,
       sat: 1,
@@ -765,6 +780,7 @@ export class CharacterPeople implements PersonVisualSystem {
     slot.currentClip = null
     slot.oneShotClip = null
     slot.lastEyeState = null
+    slot.lastMouthCell = null
     slot.headBone = null
     slot.headTurn = 0
     slot.seatPlaced = false
@@ -1094,17 +1110,20 @@ export class CharacterPeople implements PersonVisualSystem {
       const eyeState = stepBlink(slot.blink, stepDt, {
         eyesOverride: resolution.eyes,
       })
-      if (eyeState !== slot.lastEyeState && assembled.faceRegions) {
+      const mouthMode = this.motion === 0 ? null : mouthModeForClip(slot.currentClip ?? resolution.clip)
+      const mouthCell = stepMouth(slot.mouth, stepDt, mouthMode)
+      if ((eyeState !== slot.lastEyeState || mouthCell !== slot.lastMouthCell) && assembled.faceRegions) {
         const uv = assembled.mesh.geometry.getAttribute('uv') as THREE.BufferAttribute | undefined
         if (uv) {
           applyFaceCells(uv, assembled.faceRegions, {
             eyes: slot.desiredAppearance.face.eyes,
             brows: slot.desiredAppearance.face.brows,
-            mouth: slot.desiredAppearance.face.mouth,
+            mouth: mouthCell ?? slot.desiredAppearance.face.mouth,
             eyeState,
           })
         }
         slot.lastEyeState = eyeState
+        slot.lastMouthCell = mouthCell
       }
     }
 
