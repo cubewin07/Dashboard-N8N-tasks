@@ -55,8 +55,8 @@ function bindSceneEnvironment(
   }
 }
 
-/** P12: outer ground radius and where it melts into the horizon haze (m from the centre). */
-export const GROUND_FADE = { radius: 170, start: 46, end: 135 } as const
+/** P12 outer land: a ring from just inside the plaza (r 44–46) out to `radius`, melting into the horizon haze between `start` and `end` (m from the centre). */
+export const GROUND_FADE = { inner: 43.5, radius: 170, start: 46, end: 135 } as const
 
 /**
  * The land around the plaza: lit and shadowed like everything else, then blended
@@ -129,7 +129,8 @@ export function Environment() {
           receiveShadow
           material={horizonGround}
         >
-          <circleGeometry args={[GROUND_FADE.radius, 72]} />
+          {/* A ring from just under the plaza's edge: nothing is shaded twice beneath the plaza. */}
+          <ringGeometry args={[GROUND_FADE.inner, GROUND_FADE.radius, 72, 1]} />
         </mesh>
 
         {/* Acceptance reference: unlit palette swatch jade_600 quad (#0F766E, palette3d.json) */}

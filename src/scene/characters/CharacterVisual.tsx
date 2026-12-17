@@ -1048,7 +1048,6 @@ export class CharacterPeople implements PersonVisualSystem {
           // never accumulates (every clip animates the neck).
           const lead = headLead(input.turnRate ?? 0, input.moveSpeed ?? 0, this.motion)
           slot.headTurn += (lead - slot.headTurn) * (1 - Math.exp(-9 * stepDt))
-          assembled.mesh.updateMatrixWorld(true)
           if (slot.headBone && Math.abs(slot.headTurn) > 1e-3) {
             turnBone(slot.headBone, slot.headTurn)
           }
@@ -1114,7 +1113,12 @@ function findNeckBone(mesh: THREE.Object3D): THREE.Bone | null {
   return bones.find((b) => b.name === 'Neck') ?? bones.find((b) => b.name === 'Head') ?? null
 }
 
-/** Turn a bone about the character's up axis (expressed in the bone's parent frame). */
+/**
+ * Turn a bone about the character's up axis (expressed in the bone's parent frame).
+ * Only the local rotation changes: `getWorldQuaternion` refreshes just the parent chain it
+ * reads, and the renderer updates the skeleton's world matrices once before drawing, so
+ * there is no need to walk every character's whole skeleton here each step.
+ */
 function turnBone(bone: THREE.Bone, angle: number): void {
   const parent = bone.parent
   if (!parent) return
@@ -1122,7 +1126,6 @@ function turnBone(bone: THREE.Bone, angle: number): void {
   TMP_UP.set(0, 1, 0).applyQuaternion(TMP_PARENT_QUAT.invert())
   TMP_TURN_QUAT.setFromAxisAngle(TMP_UP, angle)
   bone.quaternion.premultiply(TMP_TURN_QUAT)
-  bone.updateMatrixWorld(true)
 }
 
 function setFadeSat(assembled: AssembledCharacter, fade: number, sat: number): void {

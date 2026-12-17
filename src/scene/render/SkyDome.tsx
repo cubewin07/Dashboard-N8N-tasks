@@ -6,7 +6,9 @@ const VERTEX = /* glsl */ `
 varying vec3 vDir;
 void main() {
   vDir = normalize(position);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  // On the far plane (depth 1): only pixels nothing else covered pass the depth test.
+  gl_Position = clip.xyww;
 }
 `
 
@@ -31,8 +33,10 @@ void main() {
 const RADIUS = 220
 
 /**
- * P12: a gradient sky instead of a flat clear colour. Drawn first, writes no depth,
- * follows the camera, and takes its colours from `skyColors` (day/night aware).
+ * P12: a gradient sky instead of a flat clear colour. Follows the camera and takes its
+ * colours from `skyColors` (day/night aware). It sits on the far plane and is drawn after
+ * the other opaque objects, so only the background pixels are shaded (drawing it first
+ * would shade every pixel once more, which software rendering in CI pays for).
  */
 export function SkyDome() {
   const mesh = useMemo(() => {
@@ -47,12 +51,14 @@ export function SkyDome() {
       },
       side: THREE.BackSide,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
+      depthFunc: THREE.LessEqualDepth,
       fog: false,
     })
     const dome = new THREE.Mesh(geometry, material)
     dome.name = 'sky-dome'
-    dome.renderOrder = -1000
+    // Last among the opaque objects; transparent ones (glass, contact shadows) still follow.
+    dome.renderOrder = 1000
     dome.frustumCulled = false
     dome.matrixAutoUpdate = false
     dome.raycast = () => {}

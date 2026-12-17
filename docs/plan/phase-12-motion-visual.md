@@ -41,7 +41,7 @@ Checked, no change: elevator doors are already smoothstep-eased, and camera-cont
 - **Tokens:** `--dur-fast/base/slow`, `--stagger-step`, `ease-out-expo`, `ease-out-quart`, `ease-in-quart`, `ease-spring` (a damped spring as CSS `linear()`), `--shadow-lift`.
 - **Page transition:** a 320 ms rise-and-fade on page change through the Web Animations API (no remount; nested admin paths and search-param changes do not replay it).
 - **Lists:** `.stagger-in` children rise one after another (org floors, boss and department queues, settings cards). A resolved queue card keeps its index, holds its "Đã áp dụng" state and fades out in place (it used to jump to the end of the list).
-- **Overlays:** sheets slide with weight (from fully off-screen on phones), dialogs grow from 96 %, popovers and tooltips grow from their Radix transform origin, overlays blur 2 px.
+- **Overlays:** sheets slide with weight (from fully off-screen on phones), dialogs grow from 96 %, popovers and tooltips grow from their Radix transform origin. Backdrops dim but do not blur (D14).
 - **Controls:** buttons, tabs and 3D HUD buttons press in; the switch thumb springs; checkbox and radio marks pop; inputs ease their border.
 - **Navigation:** sidebar active bar grows in; phone tab bar shows a pill behind the active icon; the queue badge bounces when its count changes.
 - **Loading and login:** skeletons shimmer instead of blinking; the login card rises in over two slow tinted glows.
@@ -64,6 +64,8 @@ Checked, no change: elevator doors are already smoothstep-eased, and camera-cont
 | D11 (2026-12-16) | Resolved queue card | jump to the end · stay in place | **Stay in place and fade** | The boss sees the result where they clicked; nothing under the pointer moves while it is shown | – |
 | D12 (2026-12-16) | Elevator and camera | re-tune · leave | **Leave** | Already eased (doors smoothstep, camera-controls damping); the new character smoothing removes the remaining jitter in follow mode | – |
 | D13 (2026-12-16) | Branch | `stack/p12-…` per `stacked-prs.md` · session branch | **Session branch `claude/elegant-curie-gsdry2`** | The session may push only to that branch; commits are still one per task | – |
+| D14 (2026-12-17) | Sheet and dialog backdrop | dim · dim + 2 px blur | **Dim only** | A blur over the live 3D canvas is recomputed every frame. Under software rendering (CI) frames behind the open first-run legend went from ~205 to ~380 ms and pushed the CI job past its 45-minute limit | – |
+| D15 (2026-12-17) | Sky and outer ground cost | as first built · cheaper drawing | **Sky on the far plane, drawn after opaque objects; ground as a ring outside the plaza** | Same pixels, but only background pixels are shaded once; nothing under the plaza is drawn twice | – |
 
 ## 5. Measurements
 Measured in this container with SwiftShader (frame rates are meaningless there). Motion: rendered positions of everyone on the lobby floor, sampled every animation frame for 12 s at 1×; "abrupt" = an acceleration above 20 m/s² (a dead start, stop or corner snap).
@@ -78,8 +80,9 @@ Measured in this container with SwiftShader (frame rates are meaningless there).
 | Draw calls overview / floor / follow (`crowded`, 30×, 80 people, `VITE_DEBUG=1` build) | 203 / 126 / 70 | 206 / 129 / 83 (sky dome and contact shadows; the follow view differs a little because the followed body is now smoothed) |
 | Triangles overview / floor / follow | 454 k / 136 k / 94 k | 451 k / 135 k / 106 k |
 | Shader programs (overview) | 32 | 35 (sky, contact shadows, horizon ground) |
+| Frame time p50 under SwiftShader, overview at 30×, legend open / closed (2026-12-17) | 205 / 202 ms | 227 / 224 ms (it was 377 / 258 ms with the backdrop blur, see D14) |
 
-Screenshots (left before, right after): `docs/screenshots/p12/before-after-overview-noon.png`, `before-after-overview-night.png`, `before-after-floor-night.png`; 2D: `phone-375.png` (tab bar pill, "Thêm" sheet with its close button), `desktop-dialog.png` (blurred backdrop).
+Screenshots (left before, right after): `docs/screenshots/p12/before-after-overview-noon.png`, `before-after-overview-night.png`, `before-after-floor-night.png`; 2D: `phone-375.png` (tab bar pill, "Thêm" sheet with its close button).
 
 ## 6. Test checklist for the human
 1. Office at 30×, follow someone: no stutter at the start and end of walks, slight lean while walking, the head turns into turns, steps match the speed. Repeat at 120×.
