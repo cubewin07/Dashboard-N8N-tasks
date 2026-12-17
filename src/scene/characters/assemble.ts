@@ -10,6 +10,7 @@ import {
   type FaceAtlasConfig,
   type FaceRegions,
 } from './faceAnim'
+import { smoothCreaseNormals } from './smoothNormals'
 
 export const SHAPE_KEYS = [
   'Heavy',
@@ -78,6 +79,9 @@ let sharedCharacterMaterial: THREE.MeshStandardMaterial | null = null
  * `face_atlas.png` (alpha-tested opaque pass) and apply per-character `aFade`
  * screen-door dithering + `aSat` desaturation.
  */
+/** P12: strength of the silhouette rim light on people (0 = off). */
+export const CHARACTER_RIM = 0.28
+
 export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
   if (sharedCharacterMaterial) return sharedCharacterMaterial
 
@@ -180,9 +184,20 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           'diffuseColor.rgb = mix(vec3(charSatLuma), diffuseColor.rgb, vSat);',
         ].join('\n'),
       )
+      // P12: a soft rim in the surface's own colour lifts people off the floor and
+      // walls (no outline, no extra pass). Faint: it shows on silhouettes only.
+      .replace(
+        '#include <opaque_fragment>',
+        [
+          'float charRim = 1.0 - saturate(dot(normal, normalize(vViewPosition)));',
+          'outgoingLight += diffuseColor.rgb * (charRim * charRim * charRim) * CHAR_RIM;',
+          '#include <opaque_fragment>',
+        ].join('\n'),
+      )
+    shader.fragmentShader = `#define CHAR_RIM ${CHARACTER_RIM.toFixed(3)}\n${shader.fragmentShader}`
   }
 
-  mat.customProgramCacheKey = () => 'character-palette-face-v1'
+  mat.customProgramCacheKey = () => 'character-palette-face-v2'
   mat.userData.faceAtlasTexture = faceAtlasTex
   mat.userData.paletteTexture = paletteTex
   sharedCharacterMaterial = mat
@@ -1097,6 +1112,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
   if (bodyUv) remapCellUvsInPlace(bodyUv, skinPairs)
   fillWhiteVertexColor(filteredBody)
   normalizeForMerge(filteredBody, 0)
+  smoothCreaseNormals(filteredBody)
   toMerge.push(filteredBody)
 
   // 2. Wardrobe & accessory parts
@@ -1122,6 +1138,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
         remapCellUvsInPlace(uv, skinPairs)
       }
       normalizeForMerge(partGeom, 0)
+      smoothCreaseNormals(partGeom)
       toMerge.push(partGeom)
     } else {
       const boneName = part.meta?.bone ?? defaultBoneForSlot(part.slot)
@@ -1142,6 +1159,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
           remapCellUvsInPlace(uv, skinPairs)
         }
         normalizeForMerge(partGeom, 0)
+        smoothCreaseNormals(partGeom)
         toMerge.push(partGeom)
       } else {
         partGeom = srcGeom.clone()
@@ -1160,6 +1178,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
           remapCellUvsInPlace(uv, skinPairs)
         }
         normalizeForMerge(partGeom, 0)
+        smoothCreaseNormals(partGeom)
         const vCount = partGeom.getAttribute('position').count
         partGeom.setAttribute('aFade', new THREE.Float32BufferAttribute(new Float32Array(vCount).fill(1), 1))
         partGeom.setAttribute('aSat', new THREE.Float32BufferAttribute(new Float32Array(vCount).fill(1), 1))

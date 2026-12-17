@@ -1,0 +1,57 @@
+import * as THREE from 'three'
+import { describe, expect, it } from 'vitest'
+import { smoothCreaseNormals } from '../smoothNormals'
+
+/** Two quads hinged on the x axis, split per face like the Blender exports. */
+function hinge(angleDeg: number): THREE.BufferGeometry {
+  const a = (angleDeg * Math.PI) / 180
+  const far = [0, Math.cos(a), Math.sin(a)]
+  // Face 1 in the XY plane (normal +Z), face 2 rotated about X by `angleDeg`.
+  const positions = [
+    0, 0, 0, 1, 0, 0, 1, -1, 0,
+    0, 0, 0, 1, -1, 0, 0, -1, 0,
+    0, 0, 0, 1, far[1]!, far[2]!, 1, 0, 0,
+    0, 0, 0, 0, far[1]!, far[2]!, 1, far[1]!, far[2]!,
+  ]
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  g.computeVertexNormals() // non-indexed: flat, one normal per face
+  return g
+}
+
+function normalAt(g: THREE.BufferGeometry, i: number): THREE.Vector3 {
+  return new THREE.Vector3().fromBufferAttribute(g.getAttribute('normal'), i)
+}
+
+describe('smoothCreaseNormals', () => {
+  it('blends faces that meet at a soft angle', () => {
+    const g = hinge(30) // 30° fold, under the 50° crease
+    const before = normalAt(g, 0).clone()
+    smoothCreaseNormals(g, 50)
+    const after = normalAt(g, 0)
+    // The shared corner now leans halfway between the two faces.
+    expect(after.angleTo(before)).toBeGreaterThan(0.2)
+    expect(after.angleTo(normalAt(g, 6))).toBeLessThan(1e-5)
+    expect(after.length()).toBeCloseTo(1, 5)
+  })
+
+  it('keeps a hard edge where faces meet at a sharp angle', () => {
+    const g = hinge(90)
+    const before = [0, 6].map((i) => normalAt(g, i).clone())
+    smoothCreaseNormals(g, 50)
+    expect(normalAt(g, 0).angleTo(before[0]!)).toBeLessThan(1e-5)
+    expect(normalAt(g, 6).angleTo(before[1]!)).toBeLessThan(1e-5)
+  })
+
+  it('leaves corners away from the fold flat', () => {
+    const g = hinge(30)
+    smoothCreaseNormals(g, 50)
+    // Vertex 2 (1,-1,0) only touches face 1's plane: still perpendicular to it.
+    expect(Math.abs(normalAt(g, 2).z)).toBeCloseTo(1, 5)
+  })
+
+  it('does nothing without positions or normals', () => {
+    const g = new THREE.BufferGeometry()
+    expect(() => smoothCreaseNormals(g)).not.toThrow()
+  })
+})

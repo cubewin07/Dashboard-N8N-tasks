@@ -9,11 +9,12 @@ import type { EmployeeId } from '@/domain/primitives'
 import { VISUAL_STATUS_KEYS, type VisualStatusKey } from '@/domain/visual'
 import { idleBehaviours, visualLanguage } from '@/office/visualConfig'
 import { isSeatedPose, POSE_KEYS, toPoseKey, type PoseKey } from '@/scene/director/poses'
+import { CharacterPeople } from '@/scene/characters/CharacterVisual'
 import { CapsulePeople } from '@/scene/render/CapsulePeople'
 import { lodRuntime } from '@/scene/render/lod'
 import { SCENE_PALETTE } from '@/scene/render/palette'
 import { PersonIndicators } from '@/scene/render/PersonIndicators'
-import type { PersonVisualInput } from '@/scene/render/PersonVisual'
+import type { PersonVisualInput, PersonVisualSystem } from '@/scene/render/PersonVisual'
 
 const COLUMNS = 6
 const SPACING = 2.2
@@ -98,9 +99,9 @@ function idleTiles(z0: number): Tile[] {
   })
 }
 
-function Gallery({ tiles }: { tiles: Tile[] }) {
+function Gallery({ tiles, full }: { tiles: Tile[]; full: boolean }) {
   const rootRef = useRef<THREE.Group>(null)
-  const peopleRef = useRef<CapsulePeople | null>(null)
+  const peopleRef = useRef<PersonVisualSystem | null>(null)
   const indicatorsRef = useRef<PersonIndicators | null>(null)
   const inputs = useMemo(() => tiles.map((t) => t.input), [tiles])
 
@@ -110,7 +111,7 @@ function Gallery({ tiles }: { tiles: Tile[] }) {
     // The gallery is one "floor" seen up close.
     lodRuntime.bands.length = 0
     lodRuntime.bands[0] = 'near'
-    const people = new CapsulePeople()
+    const people: PersonVisualSystem = full ? new CharacterPeople() : new CapsulePeople()
     const indicators = new PersonIndicators()
     indicators.setPlatforms(platformsJson as Platform[])
     peopleRef.current = people
@@ -124,10 +125,11 @@ function Gallery({ tiles }: { tiles: Tile[] }) {
       indicators.dispose()
       lodRuntime.bands.length = 0
     }
-  }, [])
+  }, [full])
 
   useFrame((frame, delta) => {
     const t = frame.clock.elapsedTime
+    if (peopleRef.current instanceof CharacterPeople) peopleRef.current.setCamera(frame.camera)
     tiles.forEach((tile) => {
       const input = tile.input
       if (input.speed01 === 0) return
@@ -167,11 +169,13 @@ function Gallery({ tiles }: { tiles: Tile[] }) {
  * Dev only (`#/dev/people`): the capsule look for every pose the director can
  * ask for, with status rings, icons and badges, and (P05-T10) every idle
  * option with its pose and emote. `?gallery=idle` (where
- * `#/office?debug=idle` forwards) shows only the idle options.
+ * `#/office?debug=idle` forwards) shows only the idle options. `?full=1`
+ * draws the real characters (P12) instead of the capsules, for close-up QA.
  */
 export function PosePage() {
   const [params] = useSearchParams()
   const idleOnly = params.get('gallery') === 'idle'
+  const full = params.get('full') === '1'
   const tiles = useMemo(() => {
     const idle = idleTiles(0)
     if (idleOnly) return idle
@@ -180,6 +184,20 @@ export function PosePage() {
     const gap = ((idleRows + poseRows) / 2 + 0.6) * SPACING * 1.25
     return [...poseTiles(-gap / 2), ...idleTiles(gap / 2)]
   }, [idleOnly])
+  // `?focus=<pose>` frames one tile up close (P12 character QA screenshots).
+  const focus = useMemo(() => {
+    const tile = tiles.find((t) => t.input.pose === params.get('focus') && t.input.id.startsWith('pose_'))
+    if (!tile) return undefined
+    const input = { ...tile.input, status: null, platformKey: null, selected: false, followed: false, opacity: 1, saturation: 1 }
+    return { ...tile, input, caption: tile.input.pose }
+  }, [tiles, params])
+  const side = params.get('side') === '1'
+  const target: [number, number, number] = focus ? [focus.x, 0.82, focus.z] : [0, 0.6, 0]
+  const camPos: [number, number, number] = focus
+    ? side
+      ? [focus.x + 2.3, 1.35, focus.z + 2.3]
+      : [focus.x + 0.3, 1.3, focus.z + 3.6]
+    : [0, idleOnly ? 8 : 14, idleOnly ? 9 : 16]
 
   return (
     <div
@@ -187,15 +205,15 @@ export function PosePage() {
       data-gallery={idleOnly ? 'idle' : 'all'}
       className="h-[calc(100dvh-8rem)] min-h-[420px] w-full overflow-hidden rounded-[14px] border border-border bg-surface"
     >
-      <Canvas key={idleOnly ? 'idle' : 'all'} shadows camera={{ position: [0, idleOnly ? 8 : 14, idleOnly ? 9 : 16], fov: 35 }}>
+      <Canvas key={`${idleOnly ? 'idle' : 'all'}-${full ? 'full' : 'capsule'}-${focus?.input.id ?? ''}-${side}`} shadows camera={{ position: camPos, fov: 35 }}>
         <ambientLight intensity={0.9} />
         <directionalLight position={[6, 12, 8]} intensity={1.6} castShadow />
         <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
           <planeGeometry args={[60, 60]} />
           <meshStandardMaterial color={SCENE_PALETTE.people.labelOutline} roughness={1} />
         </mesh>
-        <Gallery tiles={tiles} />
-        <OrbitControls makeDefault target={[0, 0.6, 0]} />
+        <Gallery tiles={focus ? [focus] : tiles} full={full} />
+        <OrbitControls makeDefault target={target} />
       </Canvas>
     </div>
   )
