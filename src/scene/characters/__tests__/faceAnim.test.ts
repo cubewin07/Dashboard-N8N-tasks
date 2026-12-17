@@ -4,6 +4,10 @@ import faceAtlasJson from '@/content/catalog/face-atlas.json'
 import {
   applyFaceCells,
   BLINK_MAX_INTERVAL_S,
+  BROW_MAX_LIFT_PX,
+  BROW_MIN_LIFT_PX,
+  createBrowState,
+  stepBrows,
   BLINK_MIN_INTERVAL_S,
   createBlinkState,
   createFaceRegions,
@@ -202,5 +206,68 @@ describe('mouth (P12)', () => {
     const t = createMouthState('emp_3')
     const first = stepMouth(t, 0.01, 'talk')
     for (let i = 0; i < 20; i += 1) expect(stepMouth(t, 0, 'talk')).toBe(first)
+  })
+})
+
+describe('brows (P12-T12)', () => {
+  it('a brow lift shifts only the brow UVs, by whole atlas pixels, and sticks', () => {
+    const { uvAttr, colorAttr } = makeUvAndColorAttributes()
+    const regions = createFaceRegions(uvAttr, colorAttr, { startVertex: 2, vertexCount: 12, brows: 'brows_02' })
+    applyFaceCells(uvAttr, regions, { brows: 'brows_02', eyeState: 'open' })
+    const browV = uvAttr.getY(6)
+    const eyeV = uvAttr.getY(2)
+    applyFaceCells(uvAttr, regions, { browLift: 8 })
+    expect(uvAttr.getY(6)).toBeCloseTo(browV + 8 / faceAtlasJson.size, 6)
+    expect(uvAttr.getY(2)).toBeCloseTo(eyeV, 6)
+    // A later blink keeps the lift; changing brows style keeps it too.
+    applyFaceCells(uvAttr, regions, { eyeState: 'closed' })
+    expect(uvAttr.getY(6)).toBeCloseTo(browV + 8 / faceAtlasJson.size, 6)
+    applyFaceCells(uvAttr, regions, { browLift: 0 })
+    expect(uvAttr.getY(6)).toBeCloseTo(browV, 6)
+  })
+
+  it('talkers lift their brows now and then; grin raises, frown lowers, idle rests', () => {
+    const st = createBrowState('emp_a')
+    let raised = 0
+    let max = 0
+    let changes = 0
+    let last = 0
+    for (let i = 0; i < 600; i += 1) {
+      const lift = stepBrows(st, 1 / 60, 'talk')
+      if (lift > 3) raised += 1
+      if (lift !== last) changes += 1
+      last = lift
+      max = Math.max(max, lift)
+    }
+    expect(max).toBeLessThanOrEqual(BROW_MAX_LIFT_PX)
+    expect(max).toBeGreaterThanOrEqual(6)
+    expect(raised / 600).toBeGreaterThan(0.05)
+    expect(raised / 600).toBeLessThan(0.6)
+    expect(changes).toBeGreaterThan(6)
+
+    const g = createBrowState('emp_b')
+    let lift = 0
+    for (let i = 0; i < 60; i += 1) lift = stepBrows(g, 1 / 60, 'grin')
+    expect(lift).toBeGreaterThanOrEqual(8)
+    for (let i = 0; i < 60; i += 1) lift = stepBrows(g, 1 / 60, 'frown')
+    expect(lift).toBeLessThan(0)
+    expect(lift).toBeGreaterThanOrEqual(BROW_MIN_LIFT_PX)
+    for (let i = 0; i < 60; i += 1) lift = stepBrows(g, 1 / 60, null)
+    expect(lift).toBe(0)
+  })
+
+  it('is frozen at dt 0 and the same for the same person', () => {
+    const a = createBrowState('emp_c')
+    const b = createBrowState('emp_c')
+    const seqA: number[] = []
+    const seqB: number[] = []
+    for (let i = 0; i < 200; i += 1) {
+      seqA.push(stepBrows(a, 1 / 30, 'talk'))
+      seqB.push(stepBrows(b, 1 / 30, 'talk'))
+    }
+    expect(seqA).toEqual(seqB)
+    const frozen = { ...a }
+    stepBrows(a, 0, 'talk')
+    expect(a).toEqual(frozen)
   })
 })

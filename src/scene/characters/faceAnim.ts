@@ -70,6 +70,8 @@ export interface FaceRegions {
     brows: string
     mouth: string
     eyeState: EyeState
+    /** P12-T12: brows shifted up (+) or down (-) by this many atlas pixels. */
+    browLift: number
   }
 }
 
@@ -78,6 +80,8 @@ export interface FaceCellState {
   brows?: string
   mouth?: string
   eyeState?: EyeState
+  /** P12-T12: atlas pixels to raise (+) or lower (-) the brows inside their patch. */
+  browLift?: number
 }
 
 export interface CreateFaceRegionsOptions {
@@ -151,6 +155,7 @@ export function createFaceRegions(
       brows: options.brows ?? 'brows_01',
       mouth: options.mouth ?? 'mouth_01',
       eyeState: 'open',
+      browLift: 0,
     },
   }
 }
@@ -161,9 +166,11 @@ function writeSlotCell(
   cell: readonly [number, number],
   grid: number,
   colOffset = 0,
+  vShift = 0,
 ): void {
   const uOrigin = (cell[0] + colOffset) / grid
-  const vOrigin = cell[1] / grid
+  // Sampling lower in the cell (+v) moves the drawing up on the face.
+  const vOrigin = cell[1] / grid + vShift
   const { indices, baseOffsetUv } = slot
   for (let i = 0; i < indices.length; i += 1) {
     const vi = indices[i]!
@@ -193,10 +200,11 @@ export function applyFaceCells(
     writeSlotCell(uvAttr, regions.eyes, baseCell, grid, colOffset)
   }
 
-  if (patch.brows !== undefined) {
-    selected.brows = patch.brows
-    const cell = atlas.cells[patch.brows] ?? atlas.defaults.brows
-    writeSlotCell(uvAttr, regions.brows, cell, grid, 0)
+  if (patch.brows !== undefined || patch.browLift !== undefined) {
+    if (patch.brows !== undefined) selected.brows = patch.brows
+    if (patch.browLift !== undefined) selected.browLift = patch.browLift
+    const cell = atlas.cells[selected.brows] ?? atlas.defaults.brows
+    writeSlotCell(uvAttr, regions.brows, cell, grid, 0, selected.browLift / atlas.size)
   }
 
   if (patch.mouth !== undefined) {
@@ -410,4 +418,65 @@ export function stepMouth(state: MouthState, dt: number, mode: MouthMode): strin
     state.timeLeft = state.cell === null ? 0.12 + r * 0.1 : 0.22 + mouthRandom(state) * 0.35
   }
   return state.cell
+}
+
+/**
+ * P12-T12: brows. Speakers lift them on emphasis, singers on long notes; they stay
+ * up through a celebration and drop into a frown when frustrated. Lift is in atlas
+ * pixels: the brow patch is ~2.4 cm tall for a 64 px cell (~0.4 mm a pixel) and the
+ * brow drawings keep 20+ px of empty margin, so -8..+12 px (about -3..+4.5 mm) never
+ * leaves the cell. Whole 2 px steps, so the UVs are rewritten only a few times a raise.
+ */
+export const BROW_MAX_LIFT_PX = 12
+export const BROW_MIN_LIFT_PX = -8
+
+export interface BrowState {
+  lift: number
+  target: number
+  timeLeft: number
+  rngState: number
+}
+
+export function createBrowState(seed: string | number): BrowState {
+  return { lift: 0, target: 0, timeLeft: 0, rngState: hashSeed(`${seed}:brows`) }
+}
+
+function browRandom(state: BrowState): number {
+  let t = (state.rngState = (state.rngState + 0x6d2b79f5) >>> 0)
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+
+/**
+ * Advance the brows by `dt` (driven by the same mode as the mouth) and return the
+ * whole-pixel lift to show. Eased, seeded, frozen at `dt` 0.
+ */
+export function stepBrows(state: BrowState, dt: number, mode: MouthMode): number {
+  const step = Math.max(0, dt)
+  if (mode === 'grin') {
+    state.target = 9
+    state.timeLeft = 0
+  } else if (mode === 'frown') {
+    state.target = -6
+    state.timeLeft = 0
+  } else if (mode === null) {
+    state.target = 0
+    state.timeLeft = 0
+  } else if (step > 0) {
+    state.timeLeft -= step
+    if (state.timeLeft <= 0) {
+      const raised = state.target > 1
+      if (raised) {
+        state.target = 0
+        state.timeLeft = mode === 'talk' ? 0.6 + browRandom(state) * 1.6 : 0.5 + browRandom(state) * 1.0
+      } else {
+        state.target = 6 + browRandom(state) * 4
+        state.timeLeft = mode === 'talk' ? 0.2 + browRandom(state) * 0.3 : 0.6 + browRandom(state) * 0.6
+      }
+    }
+  }
+  if (step > 0) state.lift += (state.target - state.lift) * (1 - Math.exp(-16 * step))
+  const px = Math.max(BROW_MIN_LIFT_PX, Math.min(BROW_MAX_LIFT_PX, Math.round(state.lift / 2) * 2))
+  return px === 0 ? 0 : px // never -0
 }

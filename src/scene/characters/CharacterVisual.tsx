@@ -30,12 +30,15 @@ import { DEFAULT_CATALOG, getCatalogItem, type Catalog, type CatalogItem } from 
 import {
   applyFaceCells,
   createBlinkState,
+  createBrowState,
   createMouthState,
   mouthModeForClip,
   stepBlink,
+  stepBrows,
   stepMouth,
   type BlinkState,
   type EyeState,
+  type BrowState,
   type MouthState,
 } from './faceAnim'
 import { generateAppearance } from './generate'
@@ -156,6 +159,9 @@ interface CharacterSlot {
   /** P12: talking / singing / reacting mouth, and the cell last written (null = own). */
   mouth: MouthState
   lastMouthCell: string | null
+  /** P12-T12: brow raises while talking, celebrating, frowning; last lift written. */
+  brows: BrowState
+  lastBrowLift: number
   fade: number
   sat: number
   ring: number
@@ -765,6 +771,8 @@ export class CharacterPeople implements PersonVisualSystem {
       blink: createBlinkState(id),
       mouth: createMouthState(id),
       lastMouthCell: null,
+      brows: createBrowState(id),
+      lastBrowLift: 0,
       lastEyeState: null,
       fade: 1,
       sat: 1,
@@ -803,6 +811,7 @@ export class CharacterPeople implements PersonVisualSystem {
     slot.oneShotClip = null
     slot.lastEyeState = null
     slot.lastMouthCell = null
+    slot.lastBrowLift = 0
     slot.headBone = null
     slot.headTurn = 0
     slot.seatPlaced = false
@@ -1134,7 +1143,11 @@ export class CharacterPeople implements PersonVisualSystem {
       })
       const mouthMode = this.motion === 0 ? null : mouthModeForClip(slot.currentClip ?? resolution.clip)
       const mouthCell = stepMouth(slot.mouth, stepDt, mouthMode)
-      if ((eyeState !== slot.lastEyeState || mouthCell !== slot.lastMouthCell) && assembled.faceRegions) {
+      const browLift = stepBrows(slot.brows, stepDt, mouthMode)
+      if (
+        (eyeState !== slot.lastEyeState || mouthCell !== slot.lastMouthCell || browLift !== slot.lastBrowLift) &&
+        assembled.faceRegions
+      ) {
         const uv = assembled.mesh.geometry.getAttribute('uv') as THREE.BufferAttribute | undefined
         if (uv) {
           applyFaceCells(uv, assembled.faceRegions, {
@@ -1142,10 +1155,12 @@ export class CharacterPeople implements PersonVisualSystem {
             brows: slot.desiredAppearance.face.brows,
             mouth: mouthCell ?? slot.desiredAppearance.face.mouth,
             eyeState,
+            browLift,
           })
         }
         slot.lastEyeState = eyeState
         slot.lastMouthCell = mouthCell
+        slot.lastBrowLift = browLift
       }
     }
 
