@@ -1,11 +1,11 @@
 # P12: Motion and visual polish
 
-Status: **built (2026-12-16)**, one branch (`claude/elegant-curie-gsdry2`, see D13).
+Status: **built (2026-12-16; character pass T05–T09 2026-12-17)**, one branch (`claude/elegant-curie-gsdry2`, see D13).
 
 ## 1. Goal and demo
 Make the building and the app feel alive and calm: people walk like people (ease in, ease out, lean into the walk, look where they turn, feet that do not slide), the building sits in a sky instead of on a flat colour, people stand on the floor instead of floating, nights look like nights, and the 2D screens move with one consistent, quiet motion language.
 
-**Demo after merge:** open the office at 30×. Follow one person: they speed up and slow down smoothly, lean a little forward while walking, bank into turns, glance toward where they are turning, and their steps match their speed. Each person has a soft shadow at their feet. Run the clock to evening: the sky darkens, windows glow warm, the lobby is still readable. Switch to the queue: the page rises in, cards arrive one after another; approve one: it shows "Đã áp dụng" where it is, then fades out. On a phone, open "Thêm": the sheet slides in from the edge and the close button is reachable. Turn on "Giảm chuyển động" in Cài đặt: page and list animations stop, lean and bank stop, people still walk.
+**Demo after merge:** open the office at 30×. Follow one person: they speed up and slow down smoothly, lean a little forward while walking, bank into turns, glance toward where they are turning, and their steps match their speed. Each person has a soft shadow at their feet. Run the clock to evening: the sky darkens, windows glow warm, the lobby is still readable. Switch to the queue: the page rises in, cards arrive one after another; approve one: it shows "Đã áp dụng" where it is, then fades out. On a phone, open "Thêm": the sheet slides in from the edge and the close button is reachable. Turn on "Giảm chuyển động" in Cài đặt: page and list animations stop, lean and bank stop, people still walk. Up close (T05–T09): people look rounded with a soft rim of light, stand with their weight on one leg and shift it now and then, breathe, glance at whoever walks past, move their mouths while talking, grin when they celebrate; pausing the office freezes them mid-pose.
 
 ## 2. Requirements
 - **R1** Character motion is smooth at every sim speed (1×, 30×, 120×) with no visible jumps between director ticks, and no change to the director, the domain or the golden event logs.
@@ -14,6 +14,7 @@ Make the building and the app feel alive and calm: people walk like people (ease
 - **R4** People are grounded (a contact shadow under each), without the "ghost" shadows that moving casters leave in the cached shadow map.
 - **R5** A sky gradient and a ground that fades into the horizon; tone mapping that keeps palette hues; nights with lit windows and a readable interior. The existing lighting e2e rules still hold.
 - **R6** 2D app: one set of motion tokens; page, list, sheet, dialog, popover, control and badge motion; nothing new in the main bundle beyond CSS; `prefers-reduced-motion` and the in-app "Giảm chuyển động" both respected.
+- **R8** (2026-12-17, "the character is nowhere near that polish") Characters read as finished up close: no faceted cloth and limbs, no locked-knee stance, faces that move, people who react to each other; no asset breaks (wardrobe fits, hide ranges, face patches) and reduced motion still calms them.
 - **R7** Budgets in `performance.md` hold (initial JS, route chunks, draw calls); typecheck, lint, unit tests, build and e2e pass.
 
 ## 3. What was built
@@ -48,6 +49,29 @@ Checked, no change: elevator doors are already smoothstep-eased, and camera-cont
 - **Reduced motion:** the in-app "Giảm chuyển động" now also applies to 2D (mirrored onto `<html data-reduce-motion>`); the OS setting always wins; delays are zeroed so staggered content never hides behind its delay.
 - **Fixes found on the way:** eleven e2e specs expected a bare `#/` after login and raced the office writing `?cam=overview`; they now accept the query like the other specs. The sheet close button sat under the sticky sheet header (hidden and untappable); the 3D HUD used `bg-muted`, which is not a token, so its hover and badge backgrounds never showed.
 
+### T05 Character shading (`src/scene/characters/smoothNormals.ts`, `assemble.ts`)
+- Garments, hair and shoes come from Blender with split (flat) normals. Each loaded part now gets crease-aware smooth normals once (50°: limbs and cloth read round, soles, cuffs and collars keep their edge), before the per-person shape bake. No asset rebuild.
+- The character shader adds a faint rim (`CHARACTER_RIM` 0.28, cubic falloff) in the surface's own colour, so people lift off floors and walls without outlines or a pass.
+- Dev pose page: `#/dev/people?full=1` draws the real characters; `&focus=<pose>` (`&side=1`) frames one close up; a focused walker circles at 1.2 m/s.
+
+### T06 Clips (`art/blender/lib/anim.py`, `art/blender/gen_anims.py`, `public/assets/anim/library.*`)
+- `plant_feet`: analytic two-bone leg IK after the FK pose. Ankles stay planted (`stance` 0.10 m, toes out 7°), knees bend forward over the toes and never lock (`soft_knees` 6 mm). On every standing clip.
+- `idle` is 6 s: weight on one leg (`_weight(side)`: hips over the standing leg, shoulders tilted back, head level), a slow shift to the other, arms trailing the hips, head glances, breathing chest and shoulders (`_breath`). Softer standing arms everywhere; breathing on talk and elevator clips; `elevator_wait` and `drink` shift weight.
+- Keys at 30 fps (was 15). Library 165 → 230 KB (anim-check budget 1.2 MB).
+- Built with the `bpy` module (Blender 5.3.1) through the unchanged `art:build` + `anim-check --optimize` pipeline; an unchanged rebuild reproduced the committed bodies geometry-for-geometry.
+
+### T07 People react (`src/scene/characters/motion.ts`, `CharacterVisual.tsx`)
+- Gaze: standing and seated people look at whoever passes or stands close in front (3.2 m, same floor, never behind), for 2–5 s, then look away for 1.5–4.5 s; a passer-by can cut a look-away short. Neck turn capped at 40°, eased, scaled by pose (typists glance, sleepers and walkers do not), off under reduced motion.
+- Standing and seated loops play ±8 % faster or slower per person (`loopRate`), so a room drifts apart instead of repeating.
+- Fix: `CharacterPeople` ignored `animDt`, so paused people kept breathing and blinking. Animation now runs on `animDt`; a clip or body that appears while paused is posed once.
+
+### T08 Head (`art/blender/lib/bodyshape.py`)
+- The three lowest head rings narrow toward the chin: a soft egg instead of a box. Same rings and vertex/triangle order (wardrobe hide ranges rely on it), all inside the old outline, so hair and hats still fit; the face patches are ray-cast onto the skin and follow.
+
+### T09 Mouths (`art/blender/gen_face_atlas.py`, `face-atlas.json`, `faceAnim.ts`)
+- Atlas row 6 (free until now): `mouth_talk_a` (small o), `mouth_talk_b` (open), `mouth_frown`. Existing cells are pixel-identical; none of the new ones is a wardrobe choice.
+- A seeded mouth state machine flaps through syllables with breaths while talking or on the phone, holds notes at karaoke, grins on `celebrate`, frowns on `frustrated`. Listeners keep their mouth; gaze turns them to the speaker.
+
 ## 4. Design choices
 | # | Topic | Options | Choice | Reason | Revisit if |
 |---|---|---|---|---|---|
@@ -66,6 +90,12 @@ Checked, no change: elevator doors are already smoothstep-eased, and camera-cont
 | D13 (2026-12-16) | Branch | `stack/p12-…` per `stacked-prs.md` · session branch | **Session branch `claude/elegant-curie-gsdry2`** | The session may push only to that branch; commits are still one per task | – |
 | D14 (2026-12-17) | Sheet and dialog backdrop | dim · dim + 2 px blur | **Dim only** | A blur over the live 3D canvas is recomputed every frame. Under software rendering (CI) frames behind the open first-run legend went from ~205 to ~380 ms and pushed the CI job past its 45-minute limit | – |
 | D15 (2026-12-17) | Sky and outer ground cost | as first built · cheaper drawing | **Sky on the far plane, drawn after opaque objects; ground as a ring outside the plaza** | Same pixels, but only background pixels are shaded once; nothing under the plaza is drawn twice | – |
+| D16 (2026-12-17) | Flat vs smooth people | keep flat (style guide) · rebuild assets smooth · smooth at load | **Smooth at load, crease 50°, characters only** | `assets.md` asks for flat shading, which suits furniture and walls; on people seen up close it read as unfinished. Smoothing at load needs no re-export of ~95 wardrobe items and keeps hard edges where they matter; the building stays flat | The style guide is revised for characters |
+| D17 (2026-12-17) | Weight shift without sliding feet | hand-tune leg angles per key · Blender IK constraints · analytic IK in the generator | **Analytic two-bone IK in `lib/anim.py`** | Deterministic, no constraint baking, and the clip author only poses hips and spine | Clips need foot steps (pivots, shuffles) |
+| D18 (2026-12-17) | Idle length | 3 s rule · 6 s | **6 s for `idle` only** | A full left→right→left weight shift at a natural pace does not fit in 3 s; loops elsewhere stay 1–3 s | – |
+| D19 (2026-12-17) | Gaze | none · look at camera · look at people nearby | **People nearby, in attention phases** | Reads as a living office (listeners look at speakers, people notice passers-by) without anyone staring at the viewer; cheap (scan only at phase changes) | A director-level "attention" signal exists |
+| D20 (2026-12-17) | Talking mouths | none · lip-sync · random syllables | **Seeded random syllables with breaths** | There is no audio; a varied open/close rhythm reads as speech at office distance | Voice is added |
+| D21 (2026-12-17) | Head reshape vs topology | new head mesh · move existing vertices | **Move vertices only** | Wardrobe hide ranges and fits index the body's vertices and triangles; a new topology would mean re-validating every item | A body v2 is planned |
 
 ## 5. Measurements
 Measured in this container with SwiftShader (frame rates are meaningless there). Motion: rendered positions of everyone on the lobby floor, sampled every animation frame for 12 s at 1×; "abrupt" = an acceleration above 20 m/s² (a dead start, stop or corner snap).
@@ -82,7 +112,10 @@ Measured in this container with SwiftShader (frame rates are meaningless there).
 | Shader programs (overview) | 32 | 35 (sky, contact shadows, horizon ground) |
 | Frame time p50 under SwiftShader, overview at 30×, legend open / closed (2026-12-17) | 205 / 202 ms | 227 / 224 ms (it was 377 / 258 ms with the backdrop blur, see D14) |
 
-Screenshots (left before, right after): `docs/screenshots/p12/before-after-overview-noon.png`, `before-after-overview-night.png`, `before-after-floor-night.png`; 2D: `phone-375.png` (tab bar pill, "Thêm" sheet with its close button).
+| Character assembly (once per asset, crease smoothing) | – | ~0.4 ms per 3 000-vertex part, cached for everyone who wears it |
+| Animation library (`library.glb`) | 165 KB | 230 KB (30 fps keys, 6 s idle) |
+
+Screenshots (left before, right after): `docs/screenshots/p12/characters-before-after.png` (top before, bottom after: shading, stance, head); `docs/screenshots/p12/before-after-overview-noon.png`, `before-after-overview-night.png`, `before-after-floor-night.png`; 2D: `phone-375.png` (tab bar pill, "Thêm" sheet with its close button).
 
 ## 6. Test checklist for the human
 1. Office at 30×, follow someone: no stutter at the start and end of walks, slight lean while walking, the head turns into turns, steps match the speed. Repeat at 120×.
@@ -93,4 +126,9 @@ Screenshots (left before, right after): `docs/screenshots/p12/before-after-overv
 6. Approve an item in Duyệt: the card shows "Đã áp dụng" in place, then fades out.
 7. On a phone (or 375 px): the tab bar pill follows the active tab; "Thêm" slides in from the edge and its close button works.
 8. Cài đặt → Giảm chuyển động → Bật: page and list animations stop, lean and bank stop, people still walk. Back to "Theo hệ thống".
-9. On the Mac Studio: `?perf=1` overview fps and draw calls are within `performance.md` §2.
+9. Follow someone standing in the lobby (or open `#/dev/people?full=1&focus=stand` in a debug build): clothes and limbs look rounded, the weight sits on one leg and shifts every few seconds, knees are soft, the chest breathes.
+10. Watch two people talking: the speaker's mouth moves in bursts with pauses; the listener looks at them. Walk a third person past a group: heads turn to follow, then look away.
+11. Pause the office: everyone freezes mid-pose (no breathing, blinking or mouth movement); resume.
+12. Turn on "Giảm chuyển động": no glances, no mouth movement, poses still play.
+13. Wardrobe: pick anyone; hair, hats and glasses sit as before on the softer head.
+14. On the Mac Studio: `?perf=1` overview fps and draw calls are within `performance.md` §2.

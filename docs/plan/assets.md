@@ -4,7 +4,7 @@ Shared rules for every 3D asset (environment P06a, characters P07a, wardrobe P08
 
 ## 1. Style guide
 
-**Look:** low-poly, flat-shaded, a few bevels on the edges people notice (desk tops, chair seats, screens). "Simple but detailed enough to feel real": every object has 2–4 recognisable sub-shapes (a desk has a top, legs, a drawer block, a cable tray), never a single box, never photoreal. Soft warm lighting; no textures except the palette; no outlines.
+**Look:** low-poly, flat-shaded, a few bevels on the edges people notice (desk tops, chair seats, screens). "Simple but detailed enough to feel real": every object has 2–4 recognisable sub-shapes (a desk has a top, legs, a drawer block, a cable tray), never a single box, never photoreal. Soft warm lighting; no textures except the palette; no outlines. Characters are the one exception to flat shading: the runtime gives their parts crease-aware smooth normals (50°) and a faint rim light (phase 12, D16); author them flat like everything else.
 
 ### 1.1 Units and axes
 - Metres. +Y up. The building's **front (cutaway) faces −Z**. An object's "front" (where a person stands/sits to use it) faces **−Z in its own space** at `rotY = 0`.
