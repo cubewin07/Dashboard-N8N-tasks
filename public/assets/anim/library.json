@@ -3,7 +3,7 @@
     {
       "clip": "idle",
       "loop": true,
-      "duration": 3.0
+      "duration": 6.0
     },
     {
       "clip": "walk",

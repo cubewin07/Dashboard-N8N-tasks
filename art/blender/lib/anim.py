@@ -1,5 +1,5 @@
-"""Keyframe DSL, smooth monotone-cubic interpolation, procedural sin layers, and
-30 fps -> 15 fps baking for the shared character rig (`art/blender/lib/rig.py`).
+"""Keyframe DSL, smooth monotone-cubic interpolation, procedural sin layers, planted-feet
+leg IK (P12) and 30 fps baking for the shared character rig (`art/blender/lib/rig.py`).
 
 Coordinate convention (Blender character space, matching rig.py):
 - +X = character left, -Y = character forward, +Z = up.
@@ -15,12 +15,14 @@ import math
 from typing import NamedTuple
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Quaternion, Vector
 
 from . import rig
 
 FPS_AUTHOR = 30
-FPS_EXPORT = 15
+# P12: keys at 30 fps (was 15). glTF interpolates linearly between keys, and 15 fps
+# corners showed on walks and gestures; resample() in anim-check drops the redundant ones.
+FPS_EXPORT = 30
 
 
 class Arm(NamedTuple):
@@ -61,6 +63,12 @@ class Clip:
     speed_mps: float | None = None
     seated: bool = False
     eyes: str | None = None
+    # P12: solve both legs so the feet stay planted on the floor (standing clips). Hips
+    # can then sway, drop and roll freely: knees bend, feet do not slide.
+    plant_feet: bool = False
+    stance: float = 0.10       # half the distance between the ankles (rest: 0.09 m)
+    toe_out: float = 7.0       # degrees each foot turns outward
+    soft_knees: float = 0.006  # planted clips: hips this much lower so knees never lock
 
     def meta(self):
         d = {
@@ -214,6 +222,8 @@ def evaluate_clip(clip, t):
         vals[layer.bone][layer.axis] += layer.amp * math.sin(phase)
 
     hips_vec = Vector(vals.get("_hips", (0.0, 0.0, 0.0)))
+    if clip.plant_feet:
+        hips_vec.z -= clip.soft_knees
     quats = {}
     for bname in rig.DEFORM_BONES:
         if bname not in vals:
@@ -231,6 +241,80 @@ def evaluate_clip(clip, t):
         else:
             quats[bname] = rig.char_quat(v[0], v[1], v[2])
     return hips_vec, quats
+
+
+def _frame(d, f):
+    """Orthonormal 3x3 with columns (d, f', d x f') where f' is f made perpendicular to d."""
+    d = d.normalized()
+    f = (f - d * f.dot(d)).normalized()
+    return Matrix((d, f, d.cross(f))).transposed()
+
+
+def _toe_rot(side, toe_out):
+    s = 1.0 if side == "Left" else -1.0
+    return Matrix.Rotation(math.radians(s * toe_out), 3, "Z")
+
+
+def plant_feet(arm, clip):
+    """Analytic two-bone IK for both legs (P12). Call after `apply_pose`: reads where the
+    posed hips put each hip joint, keeps each ankle at its planted spot (`clip.stance`
+    from the centre, on the floor), bends the knee forward over the toes, and keeps the
+    foot flat and turned out by `clip.toe_out`. Writes plain bone rotations, so the
+    result bakes like any FK pose."""
+    layer = bpy.context.view_layer
+    # Solving needs evaluated bone positions (view_layer.update), and an update would
+    # re-apply the action being baked over the hand-set pose: detach it while solving.
+    ad = arm.animation_data
+    held = (ad.action, ad.use_nla) if ad else None
+    if ad:
+        ad.action = None
+        ad.use_nla = False
+    layer.update()
+    for side in ("Left", "Right"):
+        s = 1.0 if side == "Left" else -1.0
+        up = arm.pose.bones[f"{side}UpLeg"]
+        leg = arm.pose.bones[f"{side}Leg"]
+        foot = arm.pose.bones[f"{side}Foot"]
+        l1 = up.bone.length
+        l2 = leg.bone.length
+        rest_ankle = rig.JOINT[f"{side}Foot"]
+        target = Vector((s * clip.stance, rest_ankle.y, rest_ankle.z))
+        toe = _toe_rot(side, clip.toe_out)
+        fwd = toe @ Vector((0.0, -1.0, 0.0))
+
+        hip = up.head.copy()
+        to_ankle = target - hip
+        dist = to_ankle.length
+        u = to_ankle.normalized()
+        reach = l1 + l2
+        if dist >= reach - 1e-6:
+            knee = hip + u * l1
+        else:
+            a = (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
+            h = math.sqrt(max(0.0, l1 * l1 - a * a))
+            v = (fwd - u * fwd.dot(u)).normalized()
+            knee = hip + u * a + v * h
+
+        rest_dir = Vector((0.0, 0.0, -1.0))
+        rest_fwd = Vector((0.0, -1.0, 0.0))
+        f0 = _frame(rest_dir, rest_fwd)
+        for pb, start, end in ((up, hip, knee), (leg, None, target)):
+            if start is None:
+                start = pb.head.copy()
+            r = _frame(end - start, fwd) @ f0.transposed()
+            m = (r @ pb.bone.matrix_local.to_3x3()).to_4x4()
+            m.translation = start
+            pb.matrix = m
+            layer.update()
+            pb.location = Vector((0.0, 0.0, 0.0))
+        m = (toe @ foot.bone.matrix_local.to_3x3()).to_4x4()
+        m.translation = foot.head.copy()
+        foot.matrix = m
+        layer.update()
+        foot.location = Vector((0.0, 0.0, 0.0))
+        arm.pose.bones[f"{side}ToeBase"].rotation_quaternion = Quaternion()
+    if ad:
+        ad.action, ad.use_nla = held
 
 
 def apply_pose(arm, hips_offset, quats):
@@ -255,8 +339,9 @@ def sample_clip_frames(clip, fps=FPS_AUTHOR):
 
 
 def bake_action(arm, clip):
-    """Sample clip at 30 fps for continuity checks, then keyframe at 15 fps into a
-    Blender Action + NLA track named `clip.name`."""
+    """Sample clip at 30 fps for continuity checks, then keyframe at FPS_EXPORT into a
+    Blender Action + NLA track named `clip.name` (legs solved by `plant_feet` first when
+    the clip asks for it)."""
     # Evaluate 30 fps first to ensure clean sampling & verify loop closure
     samples_30 = sample_clip_frames(clip, FPS_AUTHOR)
     _, q0 = samples_30[0][2], samples_30[0][3]
@@ -269,10 +354,11 @@ def bake_action(arm, clip):
             if deg > 0.5:
                 raise ValueError(f"{clip.name}: bone {bname} loop delta {deg:.2f} deg > 0.5")
 
-    # Bake 15 fps keys (every 2nd sample of 30 fps)
+    # Bake FPS_EXPORT keys (every step-th sample of the 30 fps authoring rate)
+    step = FPS_AUTHOR // FPS_EXPORT
     n15 = round(clip.duration * FPS_EXPORT)
     if abs(n15 / FPS_EXPORT - clip.duration) > 1e-5:
-        raise ValueError(f"{clip.name}: duration {clip.duration} must be a multiple of 1/15 s")
+        raise ValueError(f"{clip.name}: duration {clip.duration} must be a multiple of 1/{FPS_EXPORT} s")
 
     act = bpy.data.actions.new(clip.name)
     if arm.animation_data is None:
@@ -280,8 +366,10 @@ def bake_action(arm, clip):
     arm.animation_data.action = act
 
     for f15 in range(n15 + 1):
-        _f30, _t, hips_offset, quats = samples_30[f15 * 2]
+        _f30, _t, hips_offset, quats = samples_30[f15 * step]
         apply_pose(arm, hips_offset, quats)
+        if clip.plant_feet:
+            plant_feet(arm, clip)
         pb_hips = arm.pose.bones["Hips"]
         pb_hips.keyframe_insert("location", frame=f15)
         for bname in rig.DEFORM_BONES:

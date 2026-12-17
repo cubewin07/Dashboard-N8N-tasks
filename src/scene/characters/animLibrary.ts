@@ -53,7 +53,7 @@ const SOFA_SEAT_HEIGHT = 0.42
 const BED_MATTRESS_HEIGHT = 0.4
 
 export const CLIP_META: Readonly<Record<string, AnimClipMeta>> = {
-  idle: { clip: 'idle', loop: true, duration: 3.0 },
+  idle: { clip: 'idle', loop: true, duration: 6.0 },
   walk: { clip: 'walk', loop: true, duration: 1.0, speedMps: 1.3 },
   carry_walk: { clip: 'carry_walk', loop: true, duration: 1.0, speedMps: 1.3 },
   sit_idle: { clip: 'sit_idle', loop: true, duration: 3.0, seated: true, seatHeight: CHAIR_SEAT_HEIGHT },

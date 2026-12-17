@@ -86,8 +86,12 @@ Heavy 0..0.8, Slim 0..0.6, Muscle 0..0.8, Chest/Hips/Shoulders 0..1).
 ## 6. Animation clips
 Clip names (exactly): `idle walk carry_walk sit_idle sit_type sit_read sit_phone stand_talk_a stand_talk_b wave think drink
 sleep_desk sleep_bed sofa_sit pingpong arcade karaoke elevator_wait celebrate frustrated`.
-- Rotation tracks for bones + a location track for `Hips` only. `Root` never moves (in place). 15 fps keys. Loops 1–3 s
-  (one-shots `wave celebrate frustrated` ≤ 2.5 s, still end in their start pose).
+- Rotation tracks for bones + a location track for `Hips` only. `Root` never moves (in place). 30 fps keys (P12; were 15).
+  Loops 1–3 s, except `idle` (6 s, P12: a full weight shift left → right → left); one-shots `wave celebrate frustrated`
+  ≤ 2.5 s, still end in their start pose.
+- Standing clips set `plant_feet` (P12): `lib/anim.plant_feet` solves both legs analytically after the FK pose, so the
+  hips can sway, drop and roll while the ankles stay planted (`stance`, `toe_out`), knees bend forward over the toes and
+  never lock (`soft_knees`). `_weight(side)` in `gen_anims.py` is the shared contrapposto pose.
 - Walk: `speedMps` 1.3 at timeScale 1 (stride length × cadence), feet do not slide.
 - Seated clips (`sit_*`, `sofa_sit`, `sleep_desk`): the character origin is the **seat centre on the floor**; the bottom of
   the pelvis rests at 0.45 m (sofa 0.42), thighs forward (+Z in glTF), feet on the floor. Desk top is at 0.74 m,
