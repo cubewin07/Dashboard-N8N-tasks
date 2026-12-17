@@ -133,6 +133,14 @@ function Gallery({ tiles, full }: { tiles: Tile[]; full: boolean }) {
     tiles.forEach((tile) => {
       const input = tile.input
       if (input.speed01 === 0) return
+      if (tiles.length === 1) {
+        // Focused walker: a steady 1.2 m/s circle, so the gait can be judged.
+        const w = 1.2
+        input.x = tile.x + Math.cos(t * w)
+        input.z = tile.z + Math.sin(t * w)
+        input.yaw = Math.atan2(-Math.sin(t * w), Math.cos(t * w))
+        return
+      }
       input.x = tile.x + Math.sin(t * 1.3) * 0.6
       input.yaw = Math.cos(t * 1.3) >= 0 ? Math.PI / 2 : -Math.PI / 2
     })

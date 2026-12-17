@@ -30,9 +30,14 @@ import { applyFaceCells, createBlinkState, stepBlink, type BlinkState, type EyeS
 import { generateAppearance } from './generate'
 import { CharacterLodScheduler } from './lod'
 import {
+  bearing,
   clipStartPhase,
   crossfadeSeconds,
+  gazePoseWeight,
+  gazeScore,
+  gazeTurn,
   holdLocomotion,
+  loopRate,
   WALK_CLIP_SPEED_MPS,
   walkTimeScale,
 } from './motion'
@@ -119,6 +124,17 @@ interface CharacterSlot {
   headBone: THREE.Bone | null
   /** P12: eased head turn (rad). */
   headTurn: number
+  /** Write the pose on the next step even at stepDt 0 (new clip or body while paused). */
+  needsPose: boolean
+  /** P12: who this person is looking at (null = looking away / nobody). */
+  gazeId: EmployeeId | null
+  /** Index of `gazeId` in the last inputs (re-checked by id every frame). */
+  gazeIndex: number
+  /** Seconds left in the current look / look-away phase. */
+  gazeTimer: number
+  /** Neck turn toward the gaze target (rad), and its eased value. */
+  gazeTarget: number
+  gazeEased: number
   blink: BlinkState
   lastEyeState: EyeState | null
   fade: number
@@ -405,7 +421,7 @@ export class CharacterPeople implements PersonVisualSystem {
     this.fallbackCapsules.setReducedMotion(reduced)
   }
 
-  sync(inputs: readonly PersonVisualInput[], count: number, dt: number): void {
+  sync(inputs: readonly PersonVisualInput[], count: number, dt: number, animDt: number = dt): void {
     if (this.disposed) return
 
     this.ensurePreloaded()
@@ -492,6 +508,8 @@ export class CharacterPeople implements PersonVisualSystem {
       }
       if (resolution.clip === 'walk' || resolution.clip === 'carry_walk') {
         resolution.timeScale = walkTimeScale(groundSpeed)
+      } else if (resolution.loop) {
+        resolution.timeScale *= loopRate(slot.seed, resolution.clip)
       }
 
       // Sitting down / lying down: ease the seat offset instead of snapping.
@@ -528,6 +546,8 @@ export class CharacterPeople implements PersonVisualSystem {
       const onFocusedFloor =
         this.focusedFloorIndex === null || p.floorIndex === this.focusedFloorIndex
 
+      // Animation time (0 while the office is paused, so poses freeze); fades,
+      // rings and heading keep easing on real time.
       const lodStep = this.lodScheduler.step(
         p.id,
         {
@@ -539,11 +559,12 @@ export class CharacterPeople implements PersonVisualSystem {
           followed: p.followed,
           selected: p.selected,
         },
-        dt,
+        animDt,
       )
 
       slot.wrapper.visible = lodStep.visible
       if (lodStep.visible) {
+        this.updateGaze(slot, p, i, inputs, n, resolution.clip, groundSpeed, animDt)
         setFadeSat(assembled, fade, slot.sat)
         this.applyAnimation(slot, assembled, p, resolution, lodStep.shouldUpdate ? lodStep.stepDt : 0)
       }
@@ -700,6 +721,12 @@ export class CharacterPeople implements PersonVisualSystem {
       locoHold: false,
       headBone: null,
       headTurn: 0,
+      needsPose: true,
+      gazeId: null,
+      gazeIndex: -1,
+      gazeTimer: 0,
+      gazeTarget: 0,
+      gazeEased: 0,
       blink: createBlinkState(id),
       lastEyeState: null,
       fade: 1,
@@ -947,6 +974,7 @@ export class CharacterPeople implements PersonVisualSystem {
       slot.heightScale = assembled.heightScale
       slot.failed = false
       slot.mixer = new THREE.AnimationMixer(assembled.mesh)
+      slot.needsPose = true
       slot.headBone = findNeckBone(assembled.mesh)
       slot.wrapper.add(assembled.mesh)
 
@@ -1038,18 +1066,25 @@ export class CharacterPeople implements PersonVisualSystem {
           }
           slot.currentClip = targetName
           slot.currentAction = action
+          slot.needsPose = true
         } else {
           action.setEffectiveTimeScale(effectiveTimeScale)
         }
 
-        if (stepDt > 0) {
+        if (stepDt > 0 || slot.needsPose) {
+          // Paused (stepDt 0): still write the pose once after a clip change or a new
+          // body, so nobody stands in the bind pose until the office resumes.
+          slot.needsPose = false
           mixer.update(stepDt)
           // The head leads a turn. Applied right after the mixer wrote the pose, so it
           // never accumulates (every clip animates the neck).
           const lead = headLead(input.turnRate ?? 0, input.moveSpeed ?? 0, this.motion)
           slot.headTurn += (lead - slot.headTurn) * (1 - Math.exp(-9 * stepDt))
-          if (slot.headBone && Math.abs(slot.headTurn) > 1e-3) {
-            turnBone(slot.headBone, slot.headTurn)
+          // Glances toward people nearby ease in slower than the turn lead (P12).
+          slot.gazeEased += (slot.gazeTarget - slot.gazeEased) * (1 - Math.exp(-3.5 * stepDt))
+          const neck = slot.headTurn + slot.gazeEased
+          if (slot.headBone && Math.abs(neck) > 1e-3) {
+            turnBone(slot.headBone, neck)
           }
         }
       }
@@ -1075,6 +1110,89 @@ export class CharacterPeople implements PersonVisualSystem {
 
     const heldKind = resolveHeldProp(resolution.clip, input.carrying, input.seated)
     syncHeldProp(slot.propRoot, heldKind, assembled.attach.handR, this.deps.propDeps)
+  }
+
+  /**
+   * P12: who a person glances at. Attention comes in phases: look at the most
+   * interesting person nearby (a passer-by, someone close and in front) for 2–5 s,
+   * then look away for 1.5–4.5 s. A passer-by can cut a look-away short. Only the
+   * target turn is decided here; `applyAnimation` eases and applies it.
+   */
+  private updateGaze(
+    slot: CharacterSlot,
+    p: PersonVisualInput,
+    index: number,
+    inputs: readonly PersonVisualInput[],
+    n: number,
+    clip: string,
+    groundSpeed: number,
+    dt: number,
+  ): void {
+    const weight = groundSpeed > 0.3 ? 0 : gazePoseWeight(clip)
+    if (weight === 0 || this.motion === 0) {
+      slot.gazeId = null
+      slot.gazeTarget = 0
+      return
+    }
+    slot.gazeTimer -= dt
+    // Keep following the current target while it stays in range and in view.
+    let target: PersonVisualInput | undefined
+    if (slot.gazeId !== null) {
+      target = inputs[slot.gazeIndex]
+      if (target?.id !== slot.gazeId) {
+        target = undefined
+        for (let j = 0; j < n; j += 1) {
+          if (inputs[j]!.id === slot.gazeId) {
+            target = inputs[j]
+            slot.gazeIndex = j
+            break
+          }
+        }
+      }
+      if (!target || target.opacity < 0.5 || gazeScore(p, target, false) === 0) {
+        slot.gazeId = null
+        slot.gazeTimer = Math.min(slot.gazeTimer, 1.2)
+        target = undefined
+      }
+    }
+
+    const roll = ((slot.seed ^ Math.imul(this.frame, 0x9e3779b1)) >>> 0) / 4294967296
+    const looking = slot.gazeId !== null
+    // Scan for someone new when a phase ends, or now and then while looking away.
+    if (slot.gazeTimer <= 0 || (!looking && (this.frame + index) % 12 === 0)) {
+      if (looking) {
+        slot.gazeId = null
+        slot.gazeTimer = 1.5 + roll * 3
+        target = undefined
+      } else {
+        let best = -1
+        let bestScore = slot.gazeTimer <= 0 ? 0.08 : 0.45
+        for (let j = 0; j < n; j += 1) {
+          if (j === index) continue
+          const o = inputs[j]!
+          if (o.opacity < 0.5) continue
+          const moving = (o.moveSpeed ?? o.speed01) > 0.2
+          if (slot.gazeTimer > 0 && !moving) continue
+          const score = gazeScore(p, o, moving)
+          if (score > bestScore) {
+            bestScore = score
+            best = j
+          }
+        }
+        if (best >= 0) {
+          target = inputs[best]!
+          slot.gazeId = target.id
+          slot.gazeIndex = best
+          slot.gazeTimer = 2 + roll * 3
+        } else if (slot.gazeTimer <= 0) {
+          slot.gazeTimer = 0.8 + roll
+        }
+      }
+    }
+
+    slot.gazeTarget = target
+      ? gazeTurn(bearing(p.yaw, target.x - p.x, target.z - p.z), weight, this.motion)
+      : 0
   }
 
   private recordMixerRate(dt: number, updates: number): void {

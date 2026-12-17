@@ -94,3 +94,78 @@ export function clipStartPhase(
   if (seed === null) return 0
   return phaseFraction(seed, clip) * duration
 }
+
+/**
+ * P12: each person plays standing and seated loops a little faster or slower
+ * (±8 %), so a room that started out of phase also drifts apart over time instead
+ * of breathing in a fixed pattern. Walks keep the speed-matched rate; one-shots 1.
+ */
+export function loopRate(seed: number, clip: string): number {
+  if (WALKS.has(clip) || ONE_SHOTS.has(clip)) return 1
+  return 0.92 + phaseFraction(seed ^ 0x51ed27, clip) * 0.16
+}
+
+/** Turn (rad) from a heading `yaw` to the point (dx, dz) away, wrapped to [-π, π]. */
+export function bearing(yaw: number, dx: number, dz: number): number {
+  let a = Math.atan2(dx, dz) - yaw
+  while (a > Math.PI) a -= 2 * Math.PI
+  while (a < -Math.PI) a += 2 * Math.PI
+  return a
+}
+
+/** How far people notice others (m) and how far the neck turns toward them (rad). */
+export const GAZE_RANGE_M = 3.2
+export const GAZE_MAX_TURN = 0.7
+
+/**
+ * How interesting another person is to look at, 0 = not at all. Closer is better,
+ * someone in front beats someone at the edge of view, a passer-by (moving) beats
+ * someone standing still, and nobody looks behind themselves or at another floor.
+ */
+export function gazeScore(
+  self: { x: number; y: number; z: number; yaw: number },
+  other: { x: number; y: number; z: number },
+  moving: boolean,
+): number {
+  if (Math.abs(other.y - self.y) > 1) return 0
+  const dx = other.x - self.x
+  const dz = other.z - self.z
+  const d = Math.hypot(dx, dz)
+  if (d < 0.25 || d > GAZE_RANGE_M) return 0
+  const turn = Math.abs(bearing(self.yaw, dx, dz))
+  if (turn > 1.45) return 0
+  const front = Math.cos(turn * 0.9)
+  return (1 - d / GAZE_RANGE_M) * front * (moving ? 1.6 : 1)
+}
+
+/** Neck turn toward a target at `turn` rad, scaled by how free the pose is. */
+export function gazeTurn(turn: number, poseWeight: number, motion: number): number {
+  if (motion === 0 || poseWeight === 0) return 0
+  return Math.max(-GAZE_MAX_TURN, Math.min(GAZE_MAX_TURN, turn * 0.8)) * poseWeight * motion
+}
+
+/**
+ * How much a clip lets the head turn toward someone: free when standing or sitting
+ * back, less when typing or reading (eyes on work, a short glance), none while
+ * sleeping, during gestures that aim the head, or on the move (the walk lead does).
+ */
+export function gazePoseWeight(clip: string): number {
+  switch (clip) {
+    case 'idle':
+    case 'elevator_wait':
+    case 'drink':
+    case 'sit_idle':
+    case 'sofa_sit':
+    case 'think':
+      return 1
+    case 'stand_talk_a':
+    case 'stand_talk_b':
+      return 0.5
+    case 'sit_type':
+    case 'sit_read':
+    case 'sit_phone':
+      return 0.55
+    default:
+      return 0
+  }
+}

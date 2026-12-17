@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
+  bearing,
   clipStartPhase,
   crossfadeSeconds,
+  GAZE_MAX_TURN,
+  GAZE_RANGE_M,
+  gazePoseWeight,
+  gazeScore,
+  gazeTurn,
   HOLD_ENTER_MPS,
   HOLD_EXIT_MPS,
   holdLocomotion,
+  loopRate,
   walkTimeScale,
 } from '../motion'
 
@@ -85,5 +92,67 @@ describe('clipStartPhase', () => {
   it('starts one-shots at the beginning', () => {
     expect(clipStartPhase('wave', 'idle', 1, 1.8, null)).toBe(0)
     expect(clipStartPhase('idle', null, 0, 0, 5)).toBe(0)
+  })
+})
+
+describe('loopRate', () => {
+  it('varies standing and seated loops per person within ±8 %', () => {
+    const rates = [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => loopRate(seed, 'idle'))
+    for (const r of rates) {
+      expect(r).toBeGreaterThanOrEqual(0.92)
+      expect(r).toBeLessThan(1.08)
+    }
+    expect(new Set(rates.map((r) => r.toFixed(3))).size).toBeGreaterThan(4)
+    expect(loopRate(3, 'sit_type')).toBe(loopRate(3, 'sit_type'))
+  })
+
+  it('leaves walks and one-shots alone', () => {
+    expect(loopRate(3, 'walk')).toBe(1)
+    expect(loopRate(3, 'carry_walk')).toBe(1)
+    expect(loopRate(3, 'wave')).toBe(1)
+  })
+})
+
+describe('gaze', () => {
+  const self = { x: 0, y: 0, z: 0, yaw: 0 } // facing +Z
+
+  it('measures the turn toward a point, wrapped', () => {
+    expect(bearing(0, 0, 1)).toBeCloseTo(0)
+    expect(bearing(0, 1, 0)).toBeCloseTo(Math.PI / 2)
+    expect(bearing(0, -1, 0)).toBeCloseTo(-Math.PI / 2)
+    expect(bearing(3, 0, 1)).toBeCloseTo(-3)
+    expect(bearing(-3, 0, 1)).toBeCloseTo(3)
+  })
+
+  it('prefers close people in front, and passers-by over people standing still', () => {
+    const near = gazeScore(self, { x: 0, y: 0, z: 1 }, false)
+    const far = gazeScore(self, { x: 0, y: 0, z: 2.5 }, false)
+    const side = gazeScore(self, { x: 1, y: 0, z: 0.3 }, false)
+    expect(near).toBeGreaterThan(far)
+    expect(near).toBeGreaterThan(side)
+    expect(gazeScore(self, { x: 0, y: 0, z: 1 }, true)).toBeGreaterThan(near)
+  })
+
+  it('ignores people behind, too far, too close or on another floor', () => {
+    expect(gazeScore(self, { x: 0, y: 0, z: -1 }, true)).toBe(0)
+    expect(gazeScore(self, { x: 0, y: 0, z: GAZE_RANGE_M + 0.1 }, true)).toBe(0)
+    expect(gazeScore(self, { x: 0, y: 0, z: 0.1 }, true)).toBe(0)
+    expect(gazeScore(self, { x: 0, y: 3.4, z: 1 }, true)).toBe(0)
+  })
+
+  it('caps the neck turn, scales it by the pose and turns it off under reduced motion', () => {
+    expect(gazeTurn(2, 1, 1)).toBeCloseTo(GAZE_MAX_TURN)
+    expect(gazeTurn(-2, 1, 1)).toBeCloseTo(-GAZE_MAX_TURN)
+    expect(gazeTurn(0.5, 0.5, 1)).toBeCloseTo(0.2)
+    expect(gazeTurn(0.5, 1, 0)).toBe(0)
+  })
+
+  it('lets free poses look around more than working ones, and sleepers not at all', () => {
+    expect(gazePoseWeight('idle')).toBe(1)
+    expect(gazePoseWeight('sit_type')).toBeLessThan(1)
+    expect(gazePoseWeight('sit_type')).toBeGreaterThan(0)
+    expect(gazePoseWeight('sleep_desk')).toBe(0)
+    expect(gazePoseWeight('walk')).toBe(0)
+    expect(gazePoseWeight('wave')).toBe(0)
   })
 })
