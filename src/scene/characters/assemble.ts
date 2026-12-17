@@ -10,7 +10,7 @@ import {
   type FaceAtlasConfig,
   type FaceRegions,
 } from './faceAnim'
-import { smoothCreaseNormals } from './smoothNormals'
+import { ensureSmoothNormals } from './smoothNormals'
 
 export const SHAPE_KEYS = [
   'Heavy',
@@ -1100,6 +1100,8 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
   const extraMeshes: THREE.Mesh[] = []
 
   // 1. Body (M_Palette): bake morphs -> cull hidden regions -> remap skin -> clear region IDs to white
+  // P12: crease-smoothed normals, once per loaded asset (see smoothNormals.ts).
+  ensureSmoothNormals(extractedBody.bodyGeometry)
   const bakedBody = bakeMorphGeometry(
     extractedBody.bodyGeometry,
     morphSummary,
@@ -1112,7 +1114,6 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
   if (bodyUv) remapCellUvsInPlace(bodyUv, skinPairs)
   fillWhiteVertexColor(filteredBody)
   normalizeForMerge(filteredBody, 0)
-  smoothCreaseNormals(filteredBody)
   toMerge.push(filteredBody)
 
   // 2. Wardrobe & accessory parts
@@ -1121,6 +1122,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
 
   for (const part of activeParts) {
     const { geometry: srcGeom, isSkinned, morphTargetDictionary } = extractPartMesh(part.asset)
+    ensureSmoothNormals(srcGeom)
     const kind = part.meta?.kind ?? (isSkinned ? 'skinned' : 'rigid')
     const baseMeta = part.meta?.bases?.[base]
     const swatches: TintSwatches = {
@@ -1138,7 +1140,6 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
         remapCellUvsInPlace(uv, skinPairs)
       }
       normalizeForMerge(partGeom, 0)
-      smoothCreaseNormals(partGeom)
       toMerge.push(partGeom)
     } else {
       const boneName = part.meta?.bone ?? defaultBoneForSlot(part.slot)
@@ -1159,7 +1160,6 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
           remapCellUvsInPlace(uv, skinPairs)
         }
         normalizeForMerge(partGeom, 0)
-        smoothCreaseNormals(partGeom)
         toMerge.push(partGeom)
       } else {
         partGeom = srcGeom.clone()
@@ -1178,7 +1178,6 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
           remapCellUvsInPlace(uv, skinPairs)
         }
         normalizeForMerge(partGeom, 0)
-        smoothCreaseNormals(partGeom)
         const vCount = partGeom.getAttribute('position').count
         partGeom.setAttribute('aFade', new THREE.Float32BufferAttribute(new Float32Array(vCount).fill(1), 1))
         partGeom.setAttribute('aSat', new THREE.Float32BufferAttribute(new Float32Array(vCount).fill(1), 1))

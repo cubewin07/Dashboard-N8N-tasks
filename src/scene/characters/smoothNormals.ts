@@ -63,11 +63,35 @@ export function smoothCreaseNormals(
     }
   }
 
-  // Group vertices that sit at the same place (0.1 mm grid).
-  const groupOf = new Int32Array(count)
-  const keyToGroup = new Map<string, number>()
+  // Group vertices that sit at the same place: snap to a 2^17 grid over the bounding
+  // box (~0.02 mm on a 2 m part) and pack the three cells into one exact number key.
+  let minX = Infinity
+  let minY = Infinity
+  let minZ = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  let maxZ = -Infinity
   for (let i = 0; i < count; i += 1) {
-    const key = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    const z = pos.getZ(i)
+    if (x < minX) minX = x
+    if (y < minY) minY = y
+    if (z < minZ) minZ = z
+    if (x > maxX) maxX = x
+    if (y > maxY) maxY = y
+    if (z > maxZ) maxZ = z
+  }
+  const CELLS = 131071
+  const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 1e-9)
+  const k = CELLS / span
+  const groupOf = new Int32Array(count)
+  const keyToGroup = new Map<number, number>()
+  for (let i = 0; i < count; i += 1) {
+    const qx = Math.round((pos.getX(i) - minX) * k)
+    const qy = Math.round((pos.getY(i) - minY) * k)
+    const qz = Math.round((pos.getZ(i) - minZ) * k)
+    const key = (qx * 131072 + qy) * 131072 + qz
     let g = keyToGroup.get(key)
     if (g === undefined) {
       g = keyToGroup.size
@@ -132,4 +156,18 @@ export function smoothCreaseNormals(
     }
   }
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(out, 3))
+}
+
+const smoothed = new WeakSet<THREE.BufferGeometry>()
+
+/**
+ * `smoothCreaseNormals` once per loaded source geometry. Parts are cached and
+ * shared by every character that wears them, so smoothing the source (before the
+ * per-person shape bake, which adds its normal deltas on top) costs one pass per
+ * asset instead of one per assembly.
+ */
+export function ensureSmoothNormals(geometry: THREE.BufferGeometry): void {
+  if (smoothed.has(geometry)) return
+  smoothCreaseNormals(geometry)
+  smoothed.add(geometry)
 }
