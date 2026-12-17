@@ -38,9 +38,32 @@ export function walkTimeScale(groundSpeed: number): number {
   return Math.min(3, Math.max(0.35, groundSpeed / WALK_CLIP_SPEED_MPS))
 }
 
-const SEATED = new Set(['sit_idle', 'sit_type', 'sit_read', 'sit_phone', 'sleep_desk', 'sofa_sit'])
+const SEATED = new Set([
+  'sit_idle',
+  'sit_type',
+  'sit_read',
+  'sit_phone',
+  'sleep_desk',
+  'sofa_sit',
+  'fidget_sit_stretch',
+])
 const WALKS = new Set(['walk', 'carry_walk'])
 const ONE_SHOTS = new Set(['wave', 'celebrate', 'frustrated'])
+
+/** P12-T11: small one-shots slipped into long idles and seated work. */
+export const FIDGETS_STANDING = ['fidget_stretch', 'fidget_watch', 'fidget_scratch'] as const
+export const FIDGETS_SEATED = ['fidget_sit_stretch'] as const
+const FIDGET_CLIPS = new Set<string>([...FIDGETS_STANDING, ...FIDGETS_SEATED])
+/** Bases a fidget may interrupt: nothing held, nobody talking. */
+const FIDGET_BASES_STANDING = new Set(['idle', 'elevator_wait'])
+const FIDGET_BASES_SEATED = new Set(['sit_idle', 'sit_type'])
+/** Crossfade into and out of a fidget (s). */
+export const FIDGET_FADE_S = 0.4
+/** Seconds of the same base pose between fidgets. */
+export const FIDGET_MIN_GAP_S = 15
+export const FIDGET_MAX_GAP_S = 40
+/** Seated people fidget less often (the only seated fidget is a big stretch). */
+export const FIDGET_SEATED_GAP_SCALE = 1.5
 
 /**
  * Blend time (s) from one clip to the next. Big body changes (sitting down, lying
@@ -49,6 +72,7 @@ const ONE_SHOTS = new Set(['wave', 'celebrate', 'frustrated'])
 export function crossfadeSeconds(from: string | null, to: string): number {
   if (from === null || from === to) return 0.25
   if (from === 'sleep_bed' || to === 'sleep_bed') return 0.6
+  if (FIDGET_CLIPS.has(from) || FIDGET_CLIPS.has(to)) return FIDGET_FADE_S
   const seatedFrom = SEATED.has(from)
   const seatedTo = SEATED.has(to)
   if (seatedFrom !== seatedTo) return 0.45
@@ -168,4 +192,73 @@ export function gazePoseWeight(clip: string): number {
     default:
       return 0
   }
+}
+
+
+export interface FidgetState {
+  /** Seconds left before the next fidget. */
+  wait: number
+  /** The fidget playing now, or null. */
+  clip: string | null
+  /** Seconds of it left. */
+  left: number
+  /** Base clip the wait is counting on. */
+  base: string | null
+  /** Fidgets played so far (varies the pick and the gap). */
+  count: number
+}
+
+function fidgetGap(seed: number, count: number, baseClip: string | null): number {
+  const scale = baseClip !== null && FIDGET_BASES_SEATED.has(baseClip) ? FIDGET_SEATED_GAP_SCALE : 1
+  return scale * (FIDGET_MIN_GAP_S + phaseFraction(seed ^ 0x2f6b1d, `gap${count}`) * (FIDGET_MAX_GAP_S - FIDGET_MIN_GAP_S))
+}
+
+export function createFidgetState(seed: number): FidgetState {
+  // The first one comes sooner and at a different moment for everyone.
+  return { wait: 3 + phaseFraction(seed ^ 0x7c3a, 'first') * FIDGET_MAX_GAP_S, clip: null, left: 0, base: null, count: 0 }
+}
+
+/** Fidgets this base pose allows (empty when it must not be interrupted). */
+export function fidgetsFor(baseClip: string): readonly string[] {
+  if (FIDGET_BASES_STANDING.has(baseClip)) return FIDGETS_STANDING
+  if (FIDGET_BASES_SEATED.has(baseClip)) return FIDGETS_SEATED
+  return []
+}
+
+/**
+ * P12-T11: advance one person's fidget clock and return the fidget to play instead
+ * of `baseClip` this frame, or null. A person who keeps the same eligible pose for
+ * 15-40 s (seated 1.5x longer) does one small thing (stretch, check the watch, scratch their head); a pose
+ * change cancels it at once. Frozen when `dt` is 0 (paused) and off when `motion` is 0.
+ */
+export function stepFidget(
+  state: FidgetState,
+  seed: number,
+  baseClip: string,
+  dt: number,
+  motion: number,
+  durationOf: (clip: string) => number,
+): string | null {
+  const options = motion > 0 ? fidgetsFor(baseClip) : []
+  if (state.base !== baseClip || options.length === 0) {
+    if (state.base !== baseClip) state.wait = Math.max(state.wait, fidgetGap(seed, state.count, baseClip) * 0.5)
+    state.base = baseClip
+    state.clip = null
+    return null
+  }
+  if (dt <= 0) return state.clip
+  if (state.clip !== null) {
+    state.left -= dt
+    if (state.left > FIDGET_FADE_S) return state.clip
+    state.clip = null
+    state.wait = fidgetGap(seed, state.count, baseClip)
+    return null
+  }
+  state.wait -= dt
+  if (state.wait > 0) return null
+  const pick = options[Math.floor(phaseFraction(seed ^ 0x45d9f3, `pick${state.count}`) * options.length)]!
+  state.count += 1
+  state.clip = pick
+  state.left = durationOf(pick)
+  return pick
 }

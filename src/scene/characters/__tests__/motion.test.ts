@@ -13,6 +13,13 @@ import {
   holdLocomotion,
   loopRate,
   walkTimeScale,
+  createFidgetState,
+  FIDGET_FADE_S,
+  FIDGET_MAX_GAP_S,
+  FIDGETS_SEATED,
+  FIDGETS_STANDING,
+  fidgetsFor,
+  stepFidget,
 } from '../motion'
 
 describe('holdLocomotion', () => {
@@ -154,5 +161,76 @@ describe('gaze', () => {
     expect(gazePoseWeight('sleep_desk')).toBe(0)
     expect(gazePoseWeight('walk')).toBe(0)
     expect(gazePoseWeight('wave')).toBe(0)
+  })
+})
+
+describe('fidgets (P12-T11)', () => {
+  const dur = () => 3
+
+  function run(seed: number, base: string, seconds: number, dt = 0.1, motion = 1) {
+    const st = createFidgetState(seed)
+    const played: string[] = []
+    let last: string | null = null
+    for (let t = 0; t < seconds; t += dt) {
+      const f = stepFidget(st, seed, base, dt, motion, dur)
+      if (f !== null && f !== last) played.push(f)
+      last = f
+    }
+    return played
+  }
+
+  it('only long idles and seated work get fidgets, never talk, props or walks', () => {
+    expect(fidgetsFor('idle')).toEqual(FIDGETS_STANDING)
+    expect(fidgetsFor('elevator_wait')).toEqual(FIDGETS_STANDING)
+    expect(fidgetsFor('sit_type')).toEqual(FIDGETS_SEATED)
+    expect(fidgetsFor('holding')).toEqual([])
+    for (const clip of ['walk', 'stand_talk_a', 'drink', 'sit_phone', 'sit_read', 'sleep_desk', 'karaoke']) {
+      expect(fidgetsFor(clip)).toEqual([])
+    }
+  })
+
+  it('plays a few per minute, picks from the right set, and varies by person', () => {
+    const a = run(1, 'idle', 120)
+    const b = run(2, 'idle', 120)
+    expect(a.length).toBeGreaterThanOrEqual(2)
+    expect(a.length).toBeLessThanOrEqual(8)
+    for (const f of a) expect(FIDGETS_STANDING).toContain(f)
+    const seated = run(3, 'sit_type', 240)
+    for (const f of seated) expect(FIDGETS_SEATED).toContain(f)
+    expect(seated.length).toBeLessThan(run(3, 'idle', 240).length + 1)
+    expect(a.join()).not.toBe(b.join())
+    expect(run(1, 'idle', 120).join()).toBe(a.join())
+  })
+
+  it('a fidget lasts its clip minus the fade back, and the base returns', () => {
+    const st = createFidgetState(5)
+    let first = -1
+    let ended = -1
+    for (let i = 0; i < 600; i += 1) {
+      const f = stepFidget(st, 5, 'idle', 0.05, 1, dur)
+      if (f !== null && first < 0) first = i
+      if (first >= 0 && f === null && ended < 0) ended = i
+    }
+    expect(first).toBeGreaterThan(0)
+    expect(first * 0.05).toBeLessThanOrEqual(3 + FIDGET_MAX_GAP_S + 0.1)
+    const length = (ended - first) * 0.05
+    expect(length).toBeGreaterThan(3 - FIDGET_FADE_S - 0.06)
+    expect(length).toBeLessThan(3 - FIDGET_FADE_S + 0.11)
+  })
+
+  it('a pose change cancels it; paused and reduced motion freeze or stop it', () => {
+    const st = createFidgetState(7)
+    expect(stepFidget(st, 7, 'idle', 0.1, 1, dur)).toBeNull() // entering a pose only records it
+    expect(st.wait).toBeGreaterThan(4)
+    st.wait = 0.01
+    expect(stepFidget(st, 7, 'idle', 0.1, 1, dur)).not.toBeNull()
+    const playing = st.clip
+    expect(stepFidget(st, 7, 'idle', 0, 1, dur)).toBe(playing)
+    const left = st.left
+    stepFidget(st, 7, 'idle', 0, 1, dur)
+    expect(st.left).toBe(left)
+    expect(stepFidget(st, 7, 'walk', 0.1, 1, dur)).toBeNull()
+    expect(st.clip).toBeNull()
+    expect(run(9, 'idle', 120, 0.1, 0)).toEqual([])
   })
 })

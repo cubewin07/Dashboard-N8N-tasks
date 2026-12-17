@@ -1,6 +1,6 @@
 """Procedural / keyframed animation library for the shared character rig (P07a-T06).
 
-Authors the 21 clips required by art/CHARACTER-PIPELINE.md §6 using the keyframe DSL
+Authors the 25 clips required by art/CHARACTER-PIPELINE.md §6 using the keyframe DSL
 in art/blender/lib/anim.py, samples at 30 fps, bakes 15 fps keys onto Blender
 Actions + NLA tracks, and exports a skeleton-only GLB (`library`).
 
@@ -227,7 +227,7 @@ def _walk_clip(name, carrying=False):
 
 
 def build_clips():
-    """Return the ordered list of all 21 Clips."""
+    """Return the ordered list of all 25 Clips (21 poses + 4 fidgets)."""
     clips = []
 
     # 1. idle (6.0 s, P12): weight on the left leg, a slow shift onto the right, back again.
@@ -829,6 +829,119 @@ def build_clips():
                 "LeftArm": Arm(fwd=2.0, out=6.0, twist=4.0), "LeftForeArm": ForeArm(bend=16.0),
                 "RightArm": Arm(fwd=2.0, out=6.0, twist=4.0), "RightForeArm": ForeArm(bend=16.0),
             }),
+        ],
+    ))
+
+    # 22-25. Fidgets (P12-T11): short one-shots the renderer slips into long idles and
+    # seated work now and then, so nobody loops the same breath for minutes. Each starts
+    # and ends on a neutral stand or seat; the crossfade covers the joins.
+    stand0 = _merge(_weight("Left", shift=0.02, roll=3.0), _STAND_ARMS)
+
+    def stand(extra):
+        return _merge(stand0, extra)
+
+    clips.append(Clip(
+        name="fidget_stretch",
+        duration=3.0,
+        loop=False,
+        plant_feet=True,
+        keys=[
+            (0.0, stand({})),
+            (0.7, stand({
+                "_hips": (0.0, 0.0, 0.004), "Spine": (-5.0, 0.0, 0.0), "Spine1": (-4.0, 0.0, 0.0),
+                "Spine2": (-3.0, 0.0, 0.0), "Head": (-12.0, 0.0, 0.0),
+                "LeftArm": Arm(fwd=150.0, out=14.0, twist=0.0), "LeftForeArm": ForeArm(bend=36.0),
+                "RightArm": Arm(fwd=150.0, out=14.0, twist=0.0), "RightForeArm": ForeArm(bend=36.0),
+                "LeftHand": Hand(pitch=-20.0), "RightHand": Hand(pitch=-20.0),
+            })),
+            (1.3, stand({
+                "_hips": (0.0, 0.0, 0.006), "Spine": (-6.0, 5.0, 0.0), "Spine1": (-4.0, 4.0, 0.0),
+                "Spine2": (-3.0, 3.0, 0.0), "Head": (-10.0, 3.0, 0.0),
+                "LeftArm": Arm(fwd=166.0, out=12.0, twist=0.0), "LeftForeArm": ForeArm(bend=22.0),
+                "RightArm": Arm(fwd=166.0, out=12.0, twist=0.0), "RightForeArm": ForeArm(bend=22.0),
+                "LeftHand": Hand(pitch=-28.0), "RightHand": Hand(pitch=-28.0),
+            })),
+            (1.9, stand({
+                "_hips": (0.0, 0.0, 0.006), "Spine": (-6.0, -5.0, 0.0), "Spine1": (-4.0, -4.0, 0.0),
+                "Spine2": (-3.0, -3.0, 0.0), "Head": (-10.0, -3.0, 0.0),
+                "LeftArm": Arm(fwd=166.0, out=12.0, twist=0.0), "LeftForeArm": ForeArm(bend=22.0),
+                "RightArm": Arm(fwd=166.0, out=12.0, twist=0.0), "RightForeArm": ForeArm(bend=22.0),
+                "LeftHand": Hand(pitch=-28.0), "RightHand": Hand(pitch=-28.0),
+            })),
+            (2.5, stand({
+                "_hips": (0.0, 0.0, -0.006), "Spine": (2.0, 0.0, 0.0), "Head": (3.0, 0.0, 0.0),
+                "LeftArm": Arm(fwd=6.0, out=24.0, twist=8.0), "LeftForeArm": ForeArm(bend=18.0),
+                "RightArm": Arm(fwd=6.0, out=24.0, twist=8.0), "RightForeArm": ForeArm(bend=18.0),
+            })),
+            (3.0, stand({})),
+        ],
+    ))
+
+    watch = {
+        "Spine": (3.0, 0.0, 2.0), "Neck": (10.0, 0.0, 2.0), "Head": (22.0, 0.0, 5.0),
+        "LeftArm": Arm(fwd=15.0, out=10.0, twist=45.0), "LeftForeArm": ForeArm(bend=115.0, twist=-20.0),
+        "LeftHand": Hand(pitch=-10.0, roll=10.0),
+    }
+    clips.append(Clip(
+        name="fidget_watch",
+        duration=2.6,
+        loop=False,
+        plant_feet=True,
+        keys=[
+            (0.0, stand({})),
+            (0.6, stand(watch)),
+            (1.6, stand(_merge(watch, {"Head": (23.0, 0.0, 3.0), "LeftForeArm": ForeArm(bend=118.0, twist=-20.0)}))),
+            (2.1, stand({"Head": (2.0, 0.0, 4.0), "LeftArm": Arm(fwd=8.0, out=8.0, twist=12.0), "LeftForeArm": ForeArm(bend=30.0)})),
+            (2.6, stand({})),
+        ],
+    ))
+
+    scratch = {
+        "Spine": (2.0, 2.0, -3.0), "Neck": (6.0, 2.0, 0.0), "Head": (8.0, 4.0, -4.0),
+        "RightArm": Arm(fwd=25.0, out=140.0, twist=-50.0), "RightForeArm": ForeArm(bend=130.0),
+        "RightHand": Hand(pitch=-10.0),
+    }
+    clips.append(Clip(
+        name="fidget_scratch",
+        duration=2.6,
+        loop=False,
+        plant_feet=True,
+        keys=[
+            (0.0, stand({})),
+            (0.6, stand(scratch)),
+            (0.85, stand(_merge(scratch, {"RightForeArm": ForeArm(bend=124.0, yaw=5.0)}))),
+            (1.1, stand(_merge(scratch, {"RightForeArm": ForeArm(bend=134.0, yaw=-5.0)}))),
+            (1.35, stand(_merge(scratch, {"RightForeArm": ForeArm(bend=124.0, yaw=5.0)}))),
+            (1.6, stand(_merge(scratch, {"RightForeArm": ForeArm(bend=132.0)}))),
+            (2.1, stand({"Head": (2.0, -2.0, -2.0), "RightArm": Arm(fwd=10.0, out=14.0, twist=12.0), "RightForeArm": ForeArm(bend=28.0)})),
+            (2.6, stand({})),
+        ],
+    ))
+
+    sit_up = {
+        "Spine": (-8.0, 0.0, 0.0), "Spine1": (-5.0, 0.0, 0.0), "Spine2": (-3.0, 0.0, 0.0),
+        "Head": (-12.0, 0.0, 0.0),
+        "LeftArm": Arm(fwd=160.0, out=14.0, twist=0.0), "LeftForeArm": ForeArm(bend=28.0),
+        "RightArm": Arm(fwd=160.0, out=14.0, twist=0.0), "RightForeArm": ForeArm(bend=28.0),
+        "LeftHand": Hand(pitch=-22.0), "RightHand": Hand(pitch=-22.0),
+    }
+    clips.append(Clip(
+        name="fidget_sit_stretch",
+        duration=3.0,
+        loop=False,
+        seated=True,
+        base=_SIT_BASE,
+        keys=[
+            (0.0, {"Spine": (2.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0)}),
+            (0.8, sit_up),
+            (1.4, _merge(sit_up, {"Spine": (-9.0, 4.0, 0.0), "Head": (-10.0, 2.0, 4.0)})),
+            (2.0, _merge(sit_up, {"Spine": (-9.0, -4.0, 0.0), "Head": (-10.0, -2.0, -4.0)})),
+            (2.5, {
+                "Spine": (0.0, 0.0, 0.0), "Head": (2.0, 0.0, 0.0),
+                "LeftArm": Arm(fwd=14.0, out=22.0, twist=10.0), "LeftForeArm": ForeArm(bend=50.0),
+                "RightArm": Arm(fwd=14.0, out=22.0, twist=10.0), "RightForeArm": ForeArm(bend=50.0),
+            }),
+            (3.0, {"Spine": (2.0, 0.0, 0.0), "Head": (0.0, 0.0, 0.0)}),
         ],
     ))
 

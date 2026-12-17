@@ -191,7 +191,7 @@ describe('animLibrary', () => {
     expect(loadAsync).toHaveBeenCalledWith('/assets/anim/library.glb')
     expect(fetchFn).toHaveBeenCalledTimes(1)
     expect(fetchFn).toHaveBeenCalledWith('/assets/anim/library.json')
-    expect(a.clips.size).toBe(21)
+    expect(a.clips.size).toBe(25)
     expect(a.clips.has('walk')).toBe(true)
     expect(a.clips.has('sit_type')).toBe(true)
   })

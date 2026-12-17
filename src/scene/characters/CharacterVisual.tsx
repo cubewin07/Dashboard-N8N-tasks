@@ -12,6 +12,7 @@ import { SCENE_PALETTE } from '@/scene/render/palette'
 import type { PersonVisualInput, PersonVisualSystem } from '@/scene/render/PersonVisual'
 import { hashAppearance, migrateAppearance } from './appearance'
 import {
+  CLIP_META,
   loadAnimLibrary,
   resolveActionClip,
   type ActionClipResolution,
@@ -42,12 +43,15 @@ import { CharacterLodScheduler } from './lod'
 import {
   bearing,
   clipStartPhase,
+  createFidgetState,
   crossfadeSeconds,
+  type FidgetState,
   gazePoseWeight,
   gazeScore,
   gazeTurn,
   holdLocomotion,
   loopRate,
+  stepFidget,
   WALK_CLIP_SPEED_MPS,
   walkTimeScale,
 } from './motion'
@@ -145,6 +149,8 @@ interface CharacterSlot {
   /** Neck turn toward the gaze target (rad), and its eased value. */
   gazeTarget: number
   gazeEased: number
+  /** P12-T11: occasional small actions during long idles and seated work. */
+  fidget: FidgetState
   blink: BlinkState
   lastEyeState: EyeState | null
   /** P12: talking / singing / reacting mouth, and the cell last written (null = own). */
@@ -287,6 +293,8 @@ export class CharacterPeople implements PersonVisualSystem {
   private lastCount = 0
 
   private animClips: Map<string, THREE.AnimationClip> | null = null
+  private readonly fidgetDuration = (clip: string): number =>
+    this.animClips?.get(clip)?.duration ?? CLIP_META[clip]?.duration ?? 2.5
   private animLoadPromise: Promise<Map<string, THREE.AnimationClip>> | null = null
   private unsubscribeModels: (() => void) | null = null
   private assetsGateOpen = false
@@ -524,6 +532,19 @@ export class CharacterPeople implements PersonVisualSystem {
       } else if (resolution.loop) {
         resolution.timeScale *= loopRate(slot.seed, resolution.clip)
       }
+      // P12-T11: now and then a small fidget stands in for a long idle or seated loop
+      // (renderer only, like the glances; the seat height stays the base pose's).
+      // Nobody fidgets with something showing in their hands (it would fly up with
+      // the arm); a laptop put down on the desk does not count.
+      const fidgetBase =
+        resolveHeldProp(resolution.clip, p.carrying, p.seated) !== null ? 'holding' : resolution.clip
+      const fidget = stepFidget(slot.fidget, slot.seed, fidgetBase, animDt, this.motion, this.fidgetDuration)
+      if (fidget !== null) {
+        resolution.clip = fidget
+        resolution.loop = false
+        resolution.timeScale = 1
+        resolution.oneShotPrev = false
+      }
 
       // Sitting down / lying down: ease the seat offset instead of snapping.
       slot.seatY =
@@ -740,6 +761,7 @@ export class CharacterPeople implements PersonVisualSystem {
       gazeTimer: 0,
       gazeTarget: 0,
       gazeEased: 0,
+      fidget: createFidgetState(hashString(id)),
       blink: createBlinkState(id),
       mouth: createMouthState(id),
       lastMouthCell: null,
@@ -1127,7 +1149,9 @@ export class CharacterPeople implements PersonVisualSystem {
       }
     }
 
-    const heldKind = resolveHeldProp(resolution.clip, input.carrying, input.seated)
+    // During a fidget the base pose decides the prop (a laptop stays on the desk).
+    const propClip = slot.fidget.clip !== null && slot.fidget.base !== null ? slot.fidget.base : resolution.clip
+    const heldKind = resolveHeldProp(propClip, input.carrying, input.seated)
     syncHeldProp(slot.propRoot, heldKind, assembled.attach.handR, this.deps.propDeps)
   }
 
