@@ -1,6 +1,6 @@
 # P12: Motion and visual polish
 
-Status: **built (2026-12-16; character pass T05–T09 2026-12-17)**, one branch (`claude/elegant-curie-gsdry2`, see D13).
+Status: **built (2026-12-16; character passes T05–T09 and T10–T12 2026-12-17)**, one branch (`claude/elegant-curie-gsdry2`, see D13).
 
 ## 1. Goal and demo
 Make the building and the app feel alive and calm: people walk like people (ease in, ease out, lean into the walk, look where they turn, feet that do not slide), the building sits in a sky instead of on a flat colour, people stand on the floor instead of floating, nights look like nights, and the 2D screens move with one consistent, quiet motion language.
@@ -72,6 +72,20 @@ Checked, no change: elevator doors are already smoothstep-eased, and camera-cont
 - Atlas row 6 (free until now): `mouth_talk_a` (small o), `mouth_talk_b` (open), `mouth_frown`. Existing cells are pixel-identical; none of the new ones is a wardrobe choice.
 - A seeded mouth state machine flaps through syllables with breaths while talking or on the phone, holds notes at karaoke, grins on `celebrate`, frowns on `frustrated`. Listeners keep their mouth; gaze turns them to the speaker.
 
+### T10 Surface shading (`assemble.ts`)
+- Every vertex carries a surface kind (`aSurf`, a flat varying): hair and beards by slot; shoes, glasses, watches and earrings as gloss; skin wherever the vertex samples the person's skin cells (body, hands, any garment with skin showing); everything else cloth. Still one material, one program, one draw call.
+- Hair: roughness 0.5 plus a soft highlight ring where it turns up toward the viewer, in the hair's own hue. Gloss: roughness 0.42. Skin: roughness 0.7, a warmer rim, and warm reddish light in shade instead of grey.
+- Diffuse darkens toward the soles (to 72 %, gone by the hips, from bind-pose height): people sit on the floor and the eye goes to faces.
+- Crease angle 50 → 66°: six-sided limbs and pant legs read round; 90° edges (soles, cuffs, box shapes) stay crisp.
+
+### T11 Fidgets (`gen_anims.py`, `motion.ts`, `CharacterVisual.tsx`)
+- Four one-shot clips: `fidget_stretch`, `fidget_watch`, `fidget_scratch` (standing), `fidget_sit_stretch`. Arm poses were placed by probing hand positions in Blender (wrist in front of the chest for the watch, hand at the temple for the scratch, hands overhead for the stretches).
+- A renderer-side scheduler, like the glances: a person who keeps `idle` / `elevator_wait` or `sit_idle` / `sit_type` for 15–40 s (seated 1.5× longer) does one, picked per person; a pose change cancels it, pause freezes it, reduced motion turns it off. Never while something shows in the hands; a laptop put down on the desk stays down during it.
+- Library 230 → 286 KB.
+
+### T12 Brows (`faceAnim.ts`)
+- Brows shift inside their atlas cell (a `v` offset on the brow patch only, −8…+12 atlas px ≈ −3…+4.5 mm): speakers lift them on emphasis, singers on long notes, celebrations hold them up, frustration pulls them down. Same mode as the mouth, seeded, eased, written in 2 px steps.
+
 ## 4. Design choices
 | # | Topic | Options | Choice | Reason | Revisit if |
 |---|---|---|---|---|---|
@@ -96,6 +110,9 @@ Checked, no change: elevator doors are already smoothstep-eased, and camera-cont
 | D19 (2026-12-17) | Gaze | none · look at camera · look at people nearby | **People nearby, in attention phases** | Reads as a living office (listeners look at speakers, people notice passers-by) without anyone staring at the viewer; cheap (scan only at phase changes) | A director-level "attention" signal exists |
 | D20 (2026-12-17) | Talking mouths | none · lip-sync · random syllables | **Seeded random syllables with breaths** | There is no audio; a varied open/close rhythm reads as speech at office distance | Voice is added |
 | D21 (2026-12-17) | Head reshape vs topology | new head mesh · move existing vertices | **Move vertices only** | Wardrobe hide ranges and fits index the body's vertices and triangles; a new topology would mean re-validating every item | A body v2 is planned |
+| D22 (2026-12-17) | Different materials for skin, hair, cloth | split into several materials · per-vertex kind in one material | **Per-vertex `aSurf` in the shared material** | Several materials would multiply draw calls by up to four per person; a flat varying costs one float per vertex and keeps one program | – |
+| D23 (2026-12-17) | Who decides fidgets | director (a new pose) · renderer | **Renderer, like the glances** | Pure liveliness with no meaning for the office; the director, contract and golden logs stay unchanged and the real feed gets them too | A fidget needs to mean something (tired, bored) |
+| D24 (2026-12-17) | Brow motion | new atlas cells · shift inside the cell | **Shift inside the cell** | The brow drawings leave 20+ px of margin, so an offset moves them with no new cells (the atlas has 13 free) and works for every brow style | – |
 
 ## 5. Measurements
 Measured in this container with SwiftShader (frame rates are meaningless there). Motion: rendered positions of everyone on the lobby floor, sampled every animation frame for 12 s at 1×; "abrupt" = an acceleration above 20 m/s² (a dead start, stop or corner snap).
@@ -113,9 +130,9 @@ Measured in this container with SwiftShader (frame rates are meaningless there).
 | Frame time p50 under SwiftShader, overview at 30×, legend open / closed (2026-12-17) | 205 / 202 ms | 227 / 224 ms (it was 377 / 258 ms with the backdrop blur, see D14) |
 
 | Character assembly (once per asset, crease smoothing) | – | ~0.4 ms per 3 000-vertex part, cached for everyone who wears it |
-| Animation library (`library.glb`) | 165 KB | 230 KB (30 fps keys, 6 s idle) |
+| Animation library (`library.glb`) | 165 KB | 286 KB (30 fps keys, 6 s idle, 4 fidgets) |
 
-Screenshots (left before, right after): `docs/screenshots/p12/characters-before-after.png` (top before, bottom after: shading, stance, head); `docs/screenshots/p12/before-after-overview-noon.png`, `before-after-overview-night.png`, `before-after-floor-night.png`; 2D: `phone-375.png` (tab bar pill, "Thêm" sheet with its close button).
+Screenshots (left before, right after): `docs/screenshots/p12/characters-before-after.png` (top before, bottom after: shading, stance, head); `characters-polish-2.png` (surface shading before/after, then three fidgets); `docs/screenshots/p12/before-after-overview-noon.png`, `before-after-overview-night.png`, `before-after-floor-night.png`; 2D: `phone-375.png` (tab bar pill, "Thêm" sheet with its close button).
 
 ## 6. Test checklist for the human
 1. Office at 30×, follow someone: no stutter at the start and end of walks, slight lean while walking, the head turns into turns, steps match the speed. Repeat at 120×.
@@ -130,5 +147,7 @@ Screenshots (left before, right after): `docs/screenshots/p12/characters-before-
 10. Watch two people talking: the speaker's mouth moves in bursts with pauses; the listener looks at them. Walk a third person past a group: heads turn to follow, then look away.
 11. Pause the office: everyone freezes mid-pose (no breathing, blinking or mouth movement); resume.
 12. Turn on "Giảm chuyển động": no glances, no mouth movement, poses still play.
-13. Wardrobe: pick anyone; hair, hats and glasses sit as before on the softer head.
-14. On the Mac Studio: `?perf=1` overview fps and draw calls are within `performance.md` §2.
+13. Wardrobe: pick anyone; hair, hats and glasses sit as before on the softer head. Hair shows a soft sheen, shoes a little shine; skin stays warm in shade.
+14. Watch someone waiting or typing for a minute: now and then they stretch, check their watch or scratch their head, then go back. Nobody holding a cup, paper or phone does it.
+15. Watch a speaker's face up close: the brows lift on some syllables; someone celebrating keeps them up, someone stuck frowns.
+16. On the Mac Studio: `?perf=1` overview fps and draw calls are within `performance.md` §2.
