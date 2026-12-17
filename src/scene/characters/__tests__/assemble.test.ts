@@ -5,7 +5,11 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { describe, expect, it } from 'vitest'
 import palette3d from '@/content/palette3d.json'
 import {
+  CHAR_SURFACE,
   assembleCharacter,
+  skinCellSet,
+  surfaceForSlot,
+  tagSurface,
   bakeMorphGeometry,
   bakeTintColors,
   filterHiddenBodyTriangles,
@@ -284,6 +288,48 @@ describe('assemble (P07b-T05, T06, T07)', () => {
     expect(Math.floor(noBlushUv.getX(4) * 16)).toBe(skin03.col)
     expect(Math.floor(noBlushUv.getY(4) * 16)).toBe(skin03.row)
     noBlush.dispose()
+  })
+
+  it('P12-T10: tags every vertex with a surface kind (skin by palette cell, hair and gloss by slot)', async () => {
+    expect(surfaceForSlot('hair')).toBe(CHAR_SURFACE.hair)
+    expect(surfaceForSlot('facial_hair')).toBe(CHAR_SURFACE.hair)
+    expect(surfaceForSlot('shoes')).toBe(CHAR_SURFACE.gloss)
+    expect(surfaceForSlot('glasses')).toBe(CHAR_SURFACE.gloss)
+    expect(surfaceForSlot('top')).toBe(CHAR_SURFACE.cloth)
+
+    const skin = palette3d.swatches.find((sw) => sw.key === 'skin_04')!
+    const cells = skinCellSet('skin_04')
+    expect(cells.has(skin.row * 16 + skin.col)).toBe(true)
+    expect(cells.size).toBeGreaterThanOrEqual(2)
+
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3))
+    g.setAttribute(
+      'uv',
+      new THREE.Float32BufferAttribute([(skin.col + 0.5) / 16, (skin.row + 0.5) / 16, 11.5 / 16, 1.5 / 16], 2),
+    )
+    tagSurface(g, CHAR_SURFACE.gloss, cells)
+    expect(g.getAttribute('aSurf').getX(0)).toBe(CHAR_SURFACE.skin)
+    expect(g.getAttribute('aSurf').getX(1)).toBe(CHAR_SURFACE.gloss)
+
+    const [bodyGltf, hairGltf] = await Promise.all([
+      loadGlbFixture('body_fixture.glb'),
+      loadGlbFixture('hair_fixture.glb'),
+    ])
+    const assembled = assembleCharacter({
+      appearance: makeAppearance({ skin: 'skin_04' }),
+      body: { scene: bodyGltf.scene },
+      parts: [
+        { id: 'hair_fixture', slot: 'hair', asset: hairGltf.scene, meta: hairMeta as { kind: 'rigid'; bone: string; merge: boolean } },
+      ],
+    })
+    const surf = assembled.mesh.geometry.getAttribute('aSurf')
+    expect(surf.count).toBe(assembled.mesh.geometry.getAttribute('position').count)
+    const kinds = new Set<number>()
+    for (let i = 0; i < surf.count; i += 1) kinds.add(surf.getX(i))
+    expect(kinds.has(CHAR_SURFACE.skin)).toBe(true)
+    expect(kinds.has(CHAR_SURFACE.hair)).toBe(true)
+    assembled.dispose()
   })
 
   it('T07: rigid glasses follow Head bone rotation in world space and attach bones exist', async () => {

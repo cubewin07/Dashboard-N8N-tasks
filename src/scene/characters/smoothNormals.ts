@@ -3,10 +3,10 @@ import * as THREE from 'three'
 /**
  * P12: crease angle for character normals. Faces meeting at a softer angle than
  * this share one smoothed normal; sharper edges (shoe soles, collars, cuffs,
- * hair tips) keep a hard edge. 50° reads as "rounded low-poly" without
- * turning the boxy pieces into blobs.
+ * hair tips) keep a hard edge. 66° also rounds six-sided limbs (60° between faces)
+ * while 90° edges (soles, cuffs, box shapes) stay crisp.
  */
-export const CHARACTER_CREASE_DEG = 50
+export const CHARACTER_CREASE_DEG = 66
 
 /**
  * Replace a flat-shaded geometry's normals with crease-aware smooth normals, in
