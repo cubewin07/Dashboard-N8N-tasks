@@ -86,6 +86,27 @@ Checked, no change: elevator doors are already smoothstep-eased, and camera-cont
 ### T12 Brows (`faceAnim.ts`)
 - Brows shift inside their atlas cell (a `v` offset on the brow patch only, −8…+12 atlas px ≈ −3…+4.5 mm): speakers lift them on emphasis, singers on long notes, celebrations hold them up, frustration pulls them down. Same mode as the mouth, seeded, eased, written in 2 px steps.
 
+### T13 Hair and cloth without panels (`smoothNormals.ts`, `assemble.ts`, `tessellate.ts`)
+- Hair and clothes are painted one shade per face (`COLOR_0` alpha), which read as flat panels however soft the normals were. The shade is blended across soft edges like the normals. Hair's highlight cell becomes a blended weight, coloured per hair colour.
+- Rigid hair gets one level of curved (PN-triangle) subdivision: a round outline instead of 14 corners. The bulge is at most 4 mm; hard edges split straight. Hair worn under a hat is left alone, so hats fit as before.
+
+### T14 Turning on the spot (`locomotion.ts`, `motion.ts`, `CharacterVisual.tsx`)
+- Standing turns ease over 0.17 s instead of 0.1 s (half a turn takes about 0.6 s), and the walk cycle is blended in, in place, by turn rate: short steps instead of a turntable. Standing poses with empty hands only.
+
+### T15 Sitting down and getting up (`motion.ts`, `CharacterVisual.tsx`)
+- The trunk bends forward (22° halfway). Fix: the shoes went through the floor halfway, because blended knees do not match the blended hip height; the feet are measured and the body is carried by what they are short.
+
+### T16 Round bodies up close (`tessellate.ts`, `assemble.ts`, `CharacterVisual.tsx`)
+- Within 14 m of the camera, followed or selected: a copy of the body with four triangles for one, rounded like the hair. Freed past 18 m; 12 people at most (2 more if followed or selected); one build every 3 frames. The painted face and the head behind it stay flat.
+
+### T17 No skin through clothes (`tuckSkin.ts`)
+- Skin under cloth goes in 9 mm when a person is put together, bare skin right beside it half that. It showed at the armpit when an arm went up, and at skirt hems (a hairline at the armpit and a small nick at a skirt hem can remain).
+
+### T18 Collars and necklines (`items_skinned/tops.py`, `tuckSkin.ts`)
+- The fit pushes each vertex clear of the body on its own, which moved the neck edge up through the collar standing on it: polo and shirt collars looked torn, rolled necklines had spikes. The neck edge is now evened out and the collar set again after the fit, 5 mm clear of the shirt. Eight tops rebuilt (`top_tshirt_v`, `_graphic`, `polo`, `shirt_short`, `blouse`, `sweater`, `vest_knit`, `tank`); triangle counts and `hideRegions` unchanged.
+- Under a jacket, a top's collar and neck edge are tucked below the jacket. A turtleneck stays in sight.
+- Not done: the blazer's own collar still has a small spike at the back of the neck.
+
 ## 4. Design choices
 | # | Topic | Options | Choice | Reason | Revisit if |
 |---|---|---|---|---|---|
@@ -113,6 +134,9 @@ Checked, no change: elevator doors are already smoothstep-eased, and camera-cont
 | D22 (2026-12-17) | Different materials for skin, hair, cloth | split into several materials · per-vertex kind in one material | **Per-vertex `aSurf` in the shared material** | Several materials would multiply draw calls by up to four per person; a flat varying costs one float per vertex and keeps one program | – |
 | D23 (2026-12-17) | Who decides fidgets | director (a new pose) · renderer | **Renderer, like the glances** | Pure liveliness with no meaning for the office; the director, contract and golden logs stay unchanged and the real feed gets them too | A fidget needs to mean something (tired, bored) |
 | D24 (2026-12-17) | Brow motion | new atlas cells · shift inside the cell | **Shift inside the cell** | The brow drawings leave 20+ px of margin, so an offset moves them with no new cells (the atlas has 13 free) and works for every brow style | – |
+| D25 (2026-12-22) | Round outlines | denser models from Blender · subdivide in the browser | **Subdivide in the browser** | ~95 wardrobe items index the body's triangles (hide ranges, fits); subdividing after assembly touches none of them and adds no download | A body v2 is planned |
+| D26 (2026-12-22) | Who gets a round body | everyone · near the camera only | **Near, followed or selected** | Everyone would add about 1 M triangles to the overview (budget 1.5 M) and a few MB per person; far away the difference is under a pixel | – |
+| D27 (2026-12-22) | Turn, sit and get-up motion | new clips and director poses · renderer layers | **Renderer layers** | Works between any two clips; the director and golden logs stay unchanged | – |
 
 ## 5. Measurements
 Measured in this container with SwiftShader (frame rates are meaningless there). Motion: rendered positions of everyone on the lobby floor, sampled every animation frame for 12 s at 1×; "abrupt" = an acceleration above 20 m/s² (a dead start, stop or corner snap).
@@ -129,10 +153,13 @@ Measured in this container with SwiftShader (frame rates are meaningless there).
 | Shader programs (overview) | 32 | 35 (sky, contact shadows, horizon ground) |
 | Frame time p50 under SwiftShader, overview at 30×, legend open / closed (2026-12-17) | 205 / 202 ms | 227 / 224 ms (it was 377 / 258 ms with the backdrop blur, see D14) |
 
+| P12-T13…T17, 80 people, overview / floor / follow (2026-12-22): triangles | 457 k / 161 k / 145 k | 537 k / 191 k / 173 k |
+| Same: draw calls (they vary by about ±15 with who is in view) | 257 / 138 / 92 | 252 / 137 / 71 |
+| Building one round body (5 000 triangles, Node in this container) | – | 20–25 ms, one every 3 frames |
 | Character assembly (once per asset, crease smoothing) | – | ~0.4 ms per 3 000-vertex part, cached for everyone who wears it |
 | Animation library (`library.glb`) | 165 KB | 286 KB (30 fps keys, 6 s idle, 4 fidgets) |
 
-Screenshots (left before, right after): `docs/screenshots/p12/characters-before-after.png` (top before, bottom after: shading, stance, head); `characters-polish-2.png` (surface shading before/after, then three fidgets); `docs/screenshots/p12/before-after-overview-noon.png`, `before-after-overview-night.png`, `before-after-floor-night.png`; 2D: `phone-375.png` (tab bar pill, "Thêm" sheet with its close button).
+Screenshots (left before, right after): `docs/screenshots/p12/characters-before-after.png` (top before, bottom after: shading, stance, head); `characters-polish-2.png` (surface shading before/after, then three fidgets); `characters-polish-3.png` (T13–T18, top before, bottom after: standing, talking, polo collar); `docs/screenshots/p12/before-after-overview-noon.png`, `before-after-overview-night.png`, `before-after-floor-night.png`; 2D: `phone-375.png` (tab bar pill, "Thêm" sheet with its close button).
 
 ## 6. Test checklist for the human
 1. Office at 30×, follow someone: no stutter at the start and end of walks, slight lean while walking, the head turns into turns, steps match the speed. Repeat at 120×.
@@ -151,3 +178,7 @@ Screenshots (left before, right after): `docs/screenshots/p12/characters-before-
 14. Watch someone waiting or typing for a minute: now and then they stretch, check their watch or scratch their head, then go back. Nobody holding a cup, paper or phone does it.
 15. Watch a speaker's face up close: the brows lift on some syllables; someone celebrating keeps them up, someone stuck frowns.
 16. On the Mac Studio: `?perf=1` overview fps and draw calls are within `performance.md` §2.
+17. Follow someone, or open the wardrobe: shoulders, sleeves, head and hair have round outlines; hats, glasses and watches sit as before; at most a hairline of skin shows at the armpits when someone gestures.
+18. Watch someone arrive and turn to face a desk or a person: their feet take small steps.
+19. Watch someone sit down and get up: they lean forward, and their shoes stay on the floor.
+20. Wardrobe → Khuôn mặt: polo and short-sleeved shirt have a clean collar; put a blazer over one: no shirt shows through its shoulders.
