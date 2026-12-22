@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DROP, dropDelay, dropDuration, FALL_SECONDS, sheetOffset, type SheetOffset } from '../pileDrop'
+import { DROP, dropDelay, dropDuration, FALL_SECONDS, letGo, sheetOffset, type SheetOffset } from '../pileDrop'
 
 const out = (): SheetOffset => ({ dx: 9, dy: 9, dz: 9, yaw: 9, roll: 9 })
 
@@ -24,5 +24,17 @@ describe('papers falling onto a pile (P13-T03)', () => {
     expect(dropDelay(2, 5)).toBeCloseTo(2 * DROP.stagger)
     expect(dropDuration(1)).toBeCloseTo(FALL_SECONDS)
     expect(dropDuration(30)).toBeCloseTo(DROP.maxSpread + FALL_SECONDS)
+  })
+
+  it('a paper that arrives while others fall does not disturb them', () => {
+    const times = [-Infinity, -Infinity]
+    letGo(times, 4, 10)
+    const falling = times.slice(2)
+    expect(falling[0]).toBe(10)
+    letGo(times, 5, 10.02)
+    expect(times.slice(2, 4)).toEqual(falling)
+    expect(times[4]).toBeGreaterThan(falling[1]!)
+    letGo(times, 3, 10.1)
+    expect(times).toEqual([-Infinity, -Infinity, 10])
   })
 })

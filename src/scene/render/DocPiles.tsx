@@ -16,7 +16,7 @@ import { LIFE, useModelReady } from './liveParts'
 import { bandOf } from './lod'
 import { getSwatchColor, SCENE_PALETTE } from './palette'
 import { peopleRuntime } from './peopleRuntime'
-import { dropDelay, dropDuration, sheetOffset, type SheetOffset } from './pileDrop'
+import { FALL_SECONDS, letGo, sheetOffset, type SheetOffset } from './pileDrop'
 import { JITTER_XZ, pileAnchors, pileInstances, pileOwnerIds, sheetJitter } from './pileModel'
 import { activeFloorIndexOf, DESK_TOP, isCutAway, placeInSlot } from './place'
 
@@ -31,22 +31,17 @@ const ZERO = new THREE.Matrix4().makeScale(0, 0, 0)
 
 const offset: SheetOffset = { dx: 0, dy: 0, dz: 0, yaw: 0, roll: 0 }
 
-/** The sheets still on their way down to one pile: `from`..`to` − 1, let go at `at`. */
-interface Drop {
-  from: number
-  to: number
-  at: number
-}
-
 /** What one pile last looked like, so matrices change only when a pile does. */
 interface PileMemory {
   key: string
   /** Sheets on the pile; -1 before the first look and while the floor is cut away. */
   sheets: number
-  drop: Drop | null
+  /** When each sheet was let go (`letGo`). */
+  times: number[]
+  falling: boolean
 }
 
-const freshPile = (): PileMemory => ({ key: '', sheets: -1, drop: null })
+const freshPile = (): PileMemory => ({ key: '', sheets: -1, times: [], falling: false })
 
 export interface DocPilesProps {
   layout: BuildingLayout
@@ -149,9 +144,13 @@ export function DocPiles({ layout: baseLayout, reducedMotion = false }: DocPiles
         const before = memory.sheets
         memory.sheets = hidden ? -1 : sheets
         // Only papers that arrive while somebody looks on fall; the rest just lie there.
-        if (hidden || !falls || before < 0) memory.drop = null
-        else if (sheets > before) memory.drop = { from: before, to: sheets, at: now }
-        else if (memory.drop && memory.drop.to > sheets) memory.drop = null
+        if (hidden || !falls || before < 0) {
+          memory.times = new Array<number>(hidden ? 0 : sheets).fill(-Infinity)
+          memory.falling = false
+        } else {
+          letGo(memory.times, sheets, now)
+          memory.falling ||= sheets > before
+        }
         const jitter = jitters[p]!
         const base = p * maxSheets
         for (let i = 0; i < maxSheets; i += 1) {
@@ -177,13 +176,16 @@ export function DocPiles({ layout: baseLayout, reducedMotion = false }: DocPiles
         coloursDirty = true
       }
 
-      const drop = memory.drop
-      if (drop) {
-        const count = drop.to - drop.from
-        const age = now - drop.at
-        for (let i = drop.from; i < drop.to; i += 1) {
+      if (memory.falling) {
+        memory.falling = false
+        for (let i = 0; i < memory.times.length; i += 1) {
+          const age = now - memory.times[i]!
+          if (age === Infinity) continue
+          // One last pass at rest, then it is done.
+          if (age >= FALL_SECONDS) memory.times[i] = -Infinity
+          else memory.falling = true
           const j = jitters[p]![i]!
-          const at = sheetOffset(age - dropDelay(i - drop.from, count), j.dx / JITTER_XZ, offset)
+          const at = sheetOffset(age, j.dx / JITTER_XZ, offset)
           if (!at) {
             mesh.setMatrixAt(p * maxSheets + i, ZERO)
             continue
@@ -200,8 +202,7 @@ export function DocPiles({ layout: baseLayout, reducedMotion = false }: DocPiles
           tmp.updateMatrix()
           mesh.setMatrixAt(p * maxSheets + i, tmp.matrix)
         }
-        if (age >= dropDuration(count)) memory.drop = null
-        else invalidate()
+        if (memory.falling) invalidate()
         matricesDirty = true
       }
 

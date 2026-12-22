@@ -35,6 +35,23 @@ export function dropDelay(index: number, count: number): number {
   return index * Math.min(DROP.stagger, DROP.maxSpread / (count - 1))
 }
 
+/**
+ * When each sheet of a pile was let go (s), bottom first; `-Infinity` lies at rest.
+ * Papers that arrive go on top after the ones still falling, which keep falling;
+ * papers taken away come off the top.
+ */
+export function letGo(times: number[], sheets: number, now: number): void {
+  const before = times.length
+  if (sheets <= before) {
+    times.length = sheets
+    return
+  }
+  const count = sheets - before
+  const last = before > 0 ? times[before - 1]! : -Infinity
+  const start = Math.max(now, last + DROP.stagger)
+  for (let i = 0; i < count; i += 1) times.push(start + dropDelay(i, count))
+}
+
 /** When the last of `count` sheets has landed (s after the first was let go). */
 export function dropDuration(count: number): number {
   return dropDelay(count - 1, count) + FALL_SECONDS
