@@ -629,7 +629,7 @@ export class CharacterPeople implements PersonVisualSystem {
       if (lodStep.visible) {
         this.updateGaze(slot, p, i, inputs, n, resolution.clip, groundSpeed, animDt)
         setFadeSat(assembled, fade, slot.sat)
-        this.applyAnimation(slot, assembled, p, resolution, lodStep.shouldUpdate ? lodStep.stepDt : 0)
+        this.applyAnimation(slot, assembled, p, resolution, lodStep.shouldUpdate ? lodStep.stepDt : 0, animDt <= 0)
       }
 
       const ringTarget = p.followed ? 1.15 : p.selected ? 1 : p.hovered ? 0.85 : 0
@@ -1081,7 +1081,9 @@ export class CharacterPeople implements PersonVisualSystem {
     assembled: AssembledCharacter,
     input: PersonVisualInput,
     resolution: ActionClipResolution,
+    /** Seconds to advance the mixer; also 0 on frames this person's update rate skips. */
     stepDt: number,
+    paused: boolean,
   ): void {
     const mixer = slot.mixer
     const clips = this.animClips
@@ -1124,7 +1126,7 @@ export class CharacterPeople implements PersonVisualSystem {
         const effectiveTimeScale = this.motion === 0 ? 0 : resolution.timeScale
         if (slot.currentClip !== targetName) {
           // Paused: a crossfade could not advance, so cut straight to the new pose.
-          if (stepDt <= 0) {
+          if (paused) {
             mixer.stopAllAction()
             slot.currentAction = null
           }
@@ -1262,7 +1264,8 @@ export class CharacterPeople implements PersonVisualSystem {
     // Keep following the current target while it stays in range and in view.
     let target: PersonVisualInput | undefined
     if (slot.gazeId !== null) {
-      target = inputs[slot.gazeIndex]
+      // `inputs` is a pool: past `n` it still holds people who have left.
+      target = slot.gazeIndex < n ? inputs[slot.gazeIndex] : undefined
       if (target?.id !== slot.gazeId) {
         target = undefined
         for (let j = 0; j < n; j += 1) {

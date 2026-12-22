@@ -386,6 +386,27 @@ describe('CharacterVisual / CharacterPeople (P07b-T09, T13)', () => {
     system.dispose()
   })
 
+  it('a running office blends into a new clip, also on frames the update rate skips', async () => {
+    const system = new CharacterPeople(makeTestDeps())
+    const input = makeInput('emp_blend')
+    system.sync([input], 1, 1 / 60)
+    await flushPromises()
+    for (let f = 0; f < 60; f += 1) system.sync([input], 1, 1 / 60)
+    const slot = slotOf(system, 'emp_blend')
+    // 30 updates a second at 60 frames: consecutive starts land on due and skipped frames.
+    for (let k = 0; k < 4; k += 1) {
+      const before = slot.currentAction!
+      input.pose = k % 2 === 0 ? 'sit_work' : 'stand'
+      input.seated = k % 2 === 0
+      system.sync([input], 1, 1 / 60)
+      expect(slot.currentAction).not.toBe(before)
+      expect(before.isRunning()).toBe(true)
+      for (let f = 0; f < 60; f += 1) system.sync([input], 1, 1 / 60)
+      expect(before.isRunning()).toBe(false)
+    }
+    system.dispose()
+  })
+
   it('a one-shot plays once and then holds the rest pose, not a loop of restarts', async () => {
     testClips.set('celebrate', makeTestClip('celebrate', 0.5))
     const system = new CharacterPeople(makeTestDeps())
