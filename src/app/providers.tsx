@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { setConfigActorGetter } from '@/office/configStore'
+import { selectReduceUiMotion, useOfficePrefs } from '@/office/prefs'
 import { setCommandsAllowed } from '@/office/sessionRole'
 import { startOffice, stopOffice } from '@/office/store'
 import { AuthProvider, useAuth } from './auth'
@@ -32,10 +33,20 @@ function OfficeBootstrap({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
+/** P12-T04: mirrors the reduced-motion choice onto <html> so the CSS motion rules follow it. */
+function MotionPreference() {
+  const reduce = useOfficePrefs(selectReduceUiMotion)
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-reduce-motion', reduce)
+  }, [reduce])
+  return null
+}
+
 /** The language provider sits above, in `main.tsx`, so the backend gate shares it. */
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <AuthProvider>
+      <MotionPreference />
       <OfficeBootstrap>
         <TooltipProvider delayDuration={300}>
           {children}

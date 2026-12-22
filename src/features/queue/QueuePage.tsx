@@ -24,10 +24,11 @@ import { priorityTone, toneClasses } from '@/lib/status'
 import { cn, fmt } from '@/lib/utils'
 import { useBootFailure, useConfig, useFeedPhase, useLabel, useOfficeSelector } from '@/office/hooks'
 import { startOffice } from '@/office/store'
+import { mergeLingering } from './lingering'
 
 const APPLIED_GRACE_MS = 1500
 
-function BossQueueCard({ item }: { item: BossQueueItem }) {
+function BossQueueCard({ item, leaving = false }: { item: BossQueueItem; leaving?: boolean }) {
   const { t } = useI18n()
   const label = useLabel()
   const { session } = useAuth()
@@ -84,7 +85,13 @@ function BossQueueCard({ item }: { item: BossQueueItem }) {
       data-queue-item={item.id}
       data-task-id={item.taskId}
       data-queue-kind={item.kind}
-      className="space-y-3.5 rounded-[14px] border border-border bg-surface p-4"
+      data-leaving={leaving || undefined}
+      className={cn(
+        'space-y-3.5 rounded-[14px] border border-border bg-surface p-4 transition-shadow duration-200 hover:shadow-[var(--shadow-soft)]',
+        // P12-T04: a resolved card shows its "Đã áp dụng" state in place, then fades away.
+        leaving && 'pointer-events-none animate-leave',
+      )}
+      style={leaving ? { animationDuration: `${APPLIED_GRACE_MS}ms` } : undefined}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
@@ -309,18 +316,21 @@ export function QueuePage() {
   // Keep recently resolved items mounted briefly so the CommandButton 'applied' state is visible before leaving
   // Items that left the live queue are captured during render (no effect, so the
   // row never unmounts) and cleared by a timer once the grace period ends.
-  const [lingerMap, setLingerMap] = useState<Record<string, BossQueueItem>>({})
+  // Each lingering item keeps the index it had, so it stays where the boss clicked it.
+  const [lingerMap, setLingerMap] = useState<Record<string, { item: BossQueueItem; index: number }>>({})
   const [prevLiveItems, setPrevLiveItems] =
     useState<BossQueueItem[]>(liveBossItems)
 
   if (prevLiveItems !== liveBossItems) {
     setPrevLiveItems(liveBossItems)
     const currentIds = new Set(liveBossItems.map((i) => i.id))
-    const removed = prevLiveItems.filter((i) => !currentIds.has(i.id))
+    const removed = prevLiveItems
+      .map((item, index) => ({ item, index }))
+      .filter(({ item }) => !currentIds.has(item.id))
     if (removed.length > 0) {
       const next = { ...lingerMap }
-      for (const item of removed) {
-        next[item.id] = item
+      for (const entry of removed) {
+        next[entry.item.id] = entry
       }
       setLingerMap(next)
     }
@@ -333,13 +343,14 @@ export function QueuePage() {
     return () => clearTimeout(timer)
   }, [lingerMap, hasLingering])
 
-  const displayedBossItems = useMemo(() => {
-    const liveIds = new Set(liveBossItems.map((i) => i.id))
-    const lingering = Object.values(lingerMap).filter(
-      (i) => !liveIds.has(i.id),
-    )
-    return [...liveBossItems, ...lingering]
-  }, [liveBossItems, lingerMap])
+  const liveBossIds = useMemo(
+    () => new Set(liveBossItems.map((i) => i.id)),
+    [liveBossItems],
+  )
+  const displayedBossItems = useMemo(
+    () => mergeLingering(liveBossItems, Object.values(lingerMap), liveBossIds),
+    [liveBossItems, lingerMap, liveBossIds],
+  )
 
   const departmentApprovers = useMemo(() => {
     if (!state || !config) return []
@@ -431,9 +442,9 @@ export function QueuePage() {
             <p className="text-sm text-muted-foreground">{t.queue.emptyBoss}</p>
           </div>
         ) : (
-          <div data-boss-queue-list className="space-y-4">
+          <div data-boss-queue-list className="stagger-in space-y-4">
             {displayedBossItems.map((item) => (
-              <BossQueueCard key={item.id} item={item} />
+              <BossQueueCard key={item.id} item={item} leaving={!liveBossIds.has(item.id)} />
             ))}
           </div>
         )}
@@ -445,7 +456,7 @@ export function QueuePage() {
         ) : phase === 'connecting' ? (
           <ListSkeleton label={t.queue.loading} />
         ) : (
-        <div data-dept-queue-list className="grid gap-4 md:grid-cols-2">
+        <div data-dept-queue-list className="stagger-in grid gap-4 md:grid-cols-2">
           {departmentApprovers.map(({ emp, role, dept, pileCount, topItems }) => (
             <section
               key={emp.id}

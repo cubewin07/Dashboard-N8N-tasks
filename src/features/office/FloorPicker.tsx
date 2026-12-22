@@ -54,12 +54,12 @@ export function FloorPicker({ floors, palette }: FloorPickerProps) {
               onMouseEnter={() => setHoveredFloor(floor.key)}
               onMouseLeave={() => setHoveredFloor(null)}
               className={cn(
-                'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-left text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-left text-xs transition-[color,background-color] duration-200 ease-out-quart focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                 isFocused
                   ? 'bg-primary text-primary-foreground font-semibold'
                   : isHovered
-                    ? 'bg-muted text-foreground'
-                    : 'text-foreground hover:bg-muted/70',
+                    ? 'bg-surface-muted text-foreground'
+                    : 'text-foreground hover:bg-surface-muted/70',
               )}
             >
               <span className="flex min-w-0 items-center gap-2">
@@ -79,7 +79,7 @@ export function FloorPicker({ floors, palette }: FloorPickerProps) {
                   'shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px]',
                   isFocused
                     ? 'bg-primary-foreground/20 text-primary-foreground'
-                    : 'bg-muted text-muted-foreground',
+                    : 'bg-surface-muted text-muted-foreground',
                 )}
                 title={`${headcount} ${t.office.staffCountSuffix}`}
               >

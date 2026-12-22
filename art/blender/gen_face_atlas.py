@@ -588,6 +588,38 @@ CELL_DRAWERS = {
 }
 
 
+# ---------------------------------------------------------------------------
+# P12 additions (row 6): mouth shapes the runtime swaps in while people talk, sing or
+# react. Not wardrobe choices (mouth.json does not list them). Cells above stay stable.
+# ---------------------------------------------------------------------------
+def _mouth_talk_a(x, y):
+    # Small open "o": dark oval, as between syllables
+    return _in_ellipse(x, y, 32.0, 33.5, 7.5, 6.2), False
+
+
+def _mouth_talk_b(x, y):
+    # Open, talking: flat-topped dark mouth with a soft lower arc
+    cx, top, rx, ry = 32.0, 29.0, 12.0, 10.5
+    u = (x - cx) / rx
+    if abs(u) > 1.0:
+        return False, False
+    bottom = top + ry * math.sqrt(max(0.0, 1.0 - u * u))
+    return (top - 1.2 * (1.0 - u * u) <= y <= bottom), False
+
+
+def _mouth_frown(x, y):
+    # Downturned line (frustrated)
+    pts = _quad_bezier((19.0, 38.0), (32.0, 28.5), (45.0, 38.0), 20)
+    return _in_polyline(x, y, pts, 2.4), False
+
+
+CELL_DRAWERS.update({
+    (0, 6): _mouth_talk_a,
+    (1, 6): _mouth_talk_b,
+    (2, 6): _mouth_frown,
+})
+
+
 def render_atlas():
     """Return a bytearray of SIZE*SIZE*4 RGBA pixels."""
     buf = bytearray(SIZE * SIZE * 4)

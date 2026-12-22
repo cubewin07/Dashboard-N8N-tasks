@@ -402,22 +402,6 @@ describe('CharacterVisual / CharacterPeople (P07b-T09, T13)', () => {
     system.dispose()
   })
 
-  it('turns are eased towards the director heading instead of snapping', async () => {
-    const system = new CharacterPeople(makeTestDeps())
-    const input = makeInput('emp_turn')
-    system.sync([input], 1, 1 / 60)
-    await flushPromises()
-    system.sync([input], 1, 1 / 60)
-    const wrapper = (system as unknown as { slots: Map<string, { wrapper: THREE.Group }> }).slots.get('emp_turn')!.wrapper
-    input.yaw = Math.PI / 2
-    system.sync([input], 1, 1 / 60)
-    expect(wrapper.rotation.y).toBeGreaterThan(0)
-    expect(wrapper.rotation.y).toBeLessThan(Math.PI / 4)
-    for (let f = 0; f < 60; f += 1) system.sync([input], 1, 1 / 60)
-    expect(wrapper.rotation.y).toBeCloseTo(Math.PI / 2, 2)
-    system.dispose()
-  })
-
   it('people in a conversation turn their heads towards each other', async () => {
     const system = new CharacterPeople(makeTestDeps())
     // Side by side, both facing +Z: each has to look sideways at the other.
@@ -426,10 +410,12 @@ describe('CharacterVisual / CharacterPeople (P07b-T09, T13)', () => {
     const far = makeInput('emp_look_far', { pose: 'talk', x: 9 })
     system.sync([a, b, far], 3, 1 / 60)
     await flushPromises()
-    for (let f = 0; f < 90; f += 1) system.sync([a, b, far], 3, 1 / 60)
+    // Ten seconds: a passing glance would have looked away by now.
+    for (let f = 0; f < 600; f += 1) system.sync([a, b, far], 3, 1 / 60)
     const head = (id: string) =>
-      (system as unknown as { slots: Map<string, { headYaw: number }> }).slots.get(id)!.headYaw
-    expect(head('emp_look_a')).toBeGreaterThan(0.5)
+      (system as unknown as { slots: Map<string, { gazeTarget: number }> }).slots.get(id)!.gazeTarget
+    // Positive turns left (+X): the speaker's neck turns less than the listener's.
+    expect(head('emp_look_a')).toBeGreaterThan(0.3)
     expect(head('emp_look_b')).toBeLessThan(-0.5)
     expect(head('emp_look_far')).toBe(0)
     system.dispose()

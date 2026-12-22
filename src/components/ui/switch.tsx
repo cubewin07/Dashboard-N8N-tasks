@@ -11,7 +11,7 @@ export const Switch = forwardRef<ElementRef<typeof SwitchPrimitive.Root>, Compon
     )}
     {...props}
   >
-    <SwitchPrimitive.Thumb className="pointer-events-none block size-5 rounded-full bg-surface shadow-[var(--shadow-soft)] transition-transform data-[state=checked]:translate-x-5 data-[state=unchecked]:translate-x-0" />
+    <SwitchPrimitive.Thumb className="pointer-events-none block size-5 rounded-full bg-surface shadow-[var(--shadow-soft)] transition-transform duration-300 ease-spring data-[state=checked]:translate-x-5 data-[state=unchecked]:translate-x-0" />
   </SwitchPrimitive.Root>
 ))
 Switch.displayName = 'Switch'
