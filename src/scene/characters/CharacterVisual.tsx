@@ -553,7 +553,8 @@ export class CharacterPeople implements PersonVisualSystem {
         })
       }
       if (resolution.clip === 'walk' || resolution.clip === 'carry_walk') {
-        resolution.timeScale = walkTimeScale(groundSpeed)
+        // Longer legs cover more ground per stride, so they step less often.
+        resolution.timeScale = walkTimeScale(groundSpeed / scale)
       } else if (resolution.loop) {
         resolution.timeScale *= loopRate(slot.seed, resolution.clip)
       }
