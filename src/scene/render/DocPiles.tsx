@@ -89,6 +89,7 @@ export function DocPiles({ layout: baseLayout, reducedMotion = false }: DocPiles
   const meshRef = useRef<THREE.InstancedMesh>(null)
   const labelRefs = useRef<Array<TroikaText | null>>([])
   const memoryRef = useRef<PileMemory[]>([])
+  const seqRef = useRef(-1)
 
   const paperReady = useModelReady(LIFE?.paper)
   // One sheet: the paper model squashed to sheet size and thickness, centred
@@ -137,6 +138,9 @@ export function DocPiles({ layout: baseLayout, reducedMotion = false }: DocPiles
     const director = peopleRuntime.director
     const active = activeFloorIndexOf(layout, useViewStore.getState())
     const paper = getSwatchColor(paperSwatch)
+    // The feed started over (a reset): the piles are simply what they are now.
+    if (state.seq < seqRef.current) memoryRef.current = anchors.map(freshPile)
+    seqRef.current = state.seq
     let matricesDirty = false
     let coloursDirty = false
     const now = lifeTime(clock.elapsedTime, delta)
