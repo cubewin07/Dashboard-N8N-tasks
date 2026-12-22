@@ -129,6 +129,24 @@ describe('assemble (P07b-T05, T06, T07)', () => {
     // body 6 − 2 hidden + top 4 + glasses 2 + face 6, plus hair 4 × 4 (P12-T13: rigid hair
     // gets one level of curved subdivision) = 4 + 4 + 2 + 6 + 16 = 32.
     expect(triCount(assembled.mesh.geometry)).toBe(32)
+
+    // P12-T16: the close-up copy splits body, top and glasses in four; hair and face stay.
+    const coarse = assembled.mesh.geometry
+    const uvBefore = coarse.getAttribute('uv')
+    const lastFaceVertex = uvBefore.count - 1
+    uvBefore.setXY(lastFaceVertex, 0.123, 0.456)
+    ;(coarse.getAttribute('aFade').array as Float32Array).fill(0.4)
+    assembled.setRounded(true)
+    expect(triCount(assembled.mesh.geometry)).toBe((4 + 4 + 2) * 4 + 16 + 6)
+    // The face as it is now and the fade carry over, both ways.
+    const uvNow = assembled.mesh.geometry.getAttribute('uv')
+    expect(uvNow.getX(lastFaceVertex)).toBeCloseTo(0.123, 6)
+    const fade = assembled.mesh.geometry.getAttribute('aFade')
+    expect(fade.getX(fade.count - 1)).toBeCloseTo(0.4, 6)
+    uvNow.setXY(lastFaceVertex, 0.3, 0.6)
+    assembled.setRounded(false)
+    expect(assembled.mesh.geometry).toBe(coarse)
+    expect(coarse.getAttribute('uv').getX(lastFaceVertex)).toBeCloseTo(0.3, 6)
     expect(assembled.mesh).toBeInstanceOf(THREE.SkinnedMesh)
     expect(assembled.mesh.geometry.groups).toHaveLength(0)
     expect(Object.keys(assembled.mesh.geometry.morphAttributes)).toHaveLength(0)

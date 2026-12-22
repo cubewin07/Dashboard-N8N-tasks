@@ -237,6 +237,12 @@ const TMP_TURN_QUAT = new THREE.Quaternion()
 const TMP_UP = new THREE.Vector3()
 const TMP_BODY_QUAT = new THREE.Quaternion()
 const TMP_FOOT = new THREE.Vector3()
+/** P12-T16: camera distance (m) at which a body gets / loses its rounded copy, and how many may have one. */
+const ROUND_ENTER_M = 14
+const ROUND_EXIT_M = 18
+const ROUND_MAX_PEOPLE = 12
+/** Frames between builds: one takes a few ms, so a crowd coming into view is spread out. */
+const ROUND_EVERY_FRAMES = 3
 const FOOT_BONES = ['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase'] as const
 
 function checkFailPattern(pattern: string | null, target: string): void {
@@ -325,6 +331,9 @@ export class CharacterPeople implements PersonVisualSystem {
   private readonly employeeNames = new Map<EmployeeId, string>()
 
   private readonly lodScheduler = new CharacterLodScheduler()
+  /** P12-T16: the bodies drawn rounded, and the frame the last one was built. */
+  private readonly roundedBodies = new Set<AssembledCharacter>()
+  private lastRoundedFrame = -ROUND_EVERY_FRAMES
   private readonly mixerRateSamples: MixerRateSample[] = []
   private mixerWindowDt = 0
   private mixerWindowUpdates = 0
@@ -611,6 +620,7 @@ export class CharacterPeople implements PersonVisualSystem {
 
       if (fade === 0) {
         slot.wrapper.visible = false
+        this.dropRounding(assembled)
         this.lodScheduler.step(
           p.id,
           { distance: Infinity, opacity: 0, inFrustum: false, visible: false },
@@ -653,7 +663,10 @@ export class CharacterPeople implements PersonVisualSystem {
       if (lodStep.visible) {
         this.updateGaze(slot, p, i, inputs, n, resolution.clip, groundSpeed, animDt)
         setFadeSat(assembled, fade, slot.sat)
+        this.updateRounding(assembled, distance, p.followed || p.selected)
         this.applyAnimation(slot, assembled, p, resolution, lodStep.shouldUpdate ? lodStep.stepDt : 0, animDt <= 0)
+      } else if (distance > ROUND_EXIT_M || this.roundedBodies.size >= ROUND_MAX_PEOPLE) {
+        this.dropRounding(assembled)
       }
 
       const ringTarget = p.followed ? 1.15 : p.selected ? 1 : p.hovered ? 0.85 : 0
@@ -865,6 +878,7 @@ export class CharacterPeople implements PersonVisualSystem {
       slot.mixer.uncacheRoot(slot.assembled.mesh)
     }
     slot.wrapper.remove(slot.assembled.mesh)
+    this.dropRounding(slot.assembled)
     slot.assembled.dispose()
     slot.assembled = null
     slot.assembledHash = null
@@ -1122,6 +1136,26 @@ export class CharacterPeople implements PersonVisualSystem {
       this.inFlightCount = Math.max(0, this.inFlightCount - 1)
       this.deps.onAssemblyUpdate?.()
     }
+  }
+
+  /**
+   * P12-T16: people close to the camera (or followed / selected) are drawn with
+   * the rounded copy of their body. One is built every few frames.
+   */
+  private updateRounding(assembled: AssembledCharacter, distance: number, focused: boolean): void {
+    if (this.roundedBodies.has(assembled)) {
+      if (!focused && distance > ROUND_EXIT_M) this.dropRounding(assembled)
+      return
+    }
+    if (this.frame - this.lastRoundedFrame < ROUND_EVERY_FRAMES || (!focused && distance > ROUND_ENTER_M)) return
+    if (this.roundedBodies.size >= (focused ? ROUND_MAX_PEOPLE + 2 : ROUND_MAX_PEOPLE)) return
+    assembled.setRounded(true)
+    this.lastRoundedFrame = this.frame
+    this.roundedBodies.add(assembled)
+  }
+
+  private dropRounding(assembled: AssembledCharacter): void {
+    if (this.roundedBodies.delete(assembled)) assembled.setRounded(false)
   }
 
   /**

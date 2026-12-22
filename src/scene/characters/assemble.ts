@@ -11,7 +11,8 @@ import {
   type FaceRegions,
 } from './faceAnim'
 import { CHARACTER_CREASE_DEG, ensureSmoothNormals, HAIR_CREASE_DEG, smoothCornerValues } from './smoothNormals'
-import { tessellatedPart } from './tessellate'
+import { tessellatedPart, tessellatePN } from './tessellate'
+import { tuckSkinUnderClothes } from './tuckSkin'
 
 export const SHAPE_KEYS = [
   'Heavy',
@@ -1034,6 +1035,11 @@ export interface AssembledCharacter {
   faceRegions: FaceRegions | null
   heightScale: number
   morphSummary: Record<ShapeKey, number>
+  /**
+   * P12-T16: draw the rounded copy of the body (four triangles for one), for
+   * people seen up close. Built on the first `true`, freed on `false`.
+   */
+  setRounded(rounded: boolean): void
   dispose(): void
 }
 
@@ -1144,6 +1150,29 @@ export function applyHairHighlight(geometry: THREE.BufferGeometry, hairColor: st
     )
   }
   color.needsUpdate = true
+}
+
+/** Room around the painted face (m) where the close-up copy does not bulge. */
+const FACE_FLAT_MARGIN_M = 0.006
+
+/**
+ * P12-T16: the close-up copy of an assembled body. The head stays flat behind
+ * the painted face patch, which sits barely above it and would sink in otherwise.
+ */
+function roundBody(
+  merged: THREE.BufferGeometry,
+  keep: readonly (readonly [number, number])[],
+  [faceStart, faceCount]: readonly [number, number],
+): THREE.BufferGeometry {
+  const pos = merged.getAttribute('position')
+  const face = new THREE.Box3()
+  const v = new THREE.Vector3()
+  for (let i = faceStart; i < faceStart + faceCount; i += 1) face.expandByPoint(v.fromBufferAttribute(pos, i))
+  face.expandByScalar(FACE_FLAT_MARGIN_M)
+  const out = tessellatePN(merged, { keep, flatAt: (x, y, z) => face.containsPoint(v.set(x, y, z)) })
+  out.boundingSphere = merged.boundingSphere?.clone() ?? null
+  out.computeBoundingSphere = () => {}
+  return out
 }
 
 function attachPerObjectFadeSatSync(mesh: THREE.Mesh): void {
@@ -1261,6 +1290,13 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
   }
 
   const toMerge: THREE.BufferGeometry[] = []
+  /** Vertex ranges the close-up copy leaves alone: hair (round already, or under a hat) and the face. */
+  const keepRanges: [number, number][] = []
+  const clothes: THREE.BufferGeometry[] = []
+  const pushHairRange = (hair: THREE.BufferGeometry): void => {
+    const start = toMerge.reduce((sum, g) => sum + g.getAttribute('position').count, 0)
+    keepRanges.push([start, start + hair.getAttribute('position').count])
+  }
   const extraMeshes: THREE.Mesh[] = []
 
   // 1. Body (M_Palette): bake morphs -> cull hidden regions -> remap skin -> clear region IDs to white
@@ -1308,6 +1344,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
     let partGeom: THREE.BufferGeometry
     if (kind === 'skinned') {
       partGeom = bakeMorphGeometry(srcGeom, morphSummary, morphTargetDictionary)
+      if (surfaceForSlot(part.slot) !== CHAR_SURFACE.hair) clothes.push(partGeom)
       bakeTintColors(partGeom, swatches)
       const uv = ensureFloatUvAttribute(partGeom)
       if (uv) {
@@ -1317,6 +1354,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
       if (part.slot === 'hair') applyHairHighlight(partGeom, appearance.hair.color)
       tagSurface(partGeom, surfaceForSlot(part.slot), skinCells)
       normalizeForMerge(partGeom, 0)
+      if (part.slot === 'hair') pushHairRange(partGeom)
       toMerge.push(partGeom)
     } else {
       const boneName = part.meta?.bone ?? defaultBoneForSlot(part.slot)
@@ -1339,6 +1377,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
         if (part.slot === 'hair') applyHairHighlight(partGeom, appearance.hair.color)
         tagSurface(partGeom, surfaceForSlot(part.slot), skinCells)
         normalizeForMerge(partGeom, 0)
+        if (part.slot === 'hair') pushHairRange(partGeom)
         toMerge.push(partGeom)
       } else {
         partGeom = rigidSrc.clone()
@@ -1417,6 +1456,9 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
     toMerge.push(bakedFace)
   }
 
+  // Skin under cloth goes in a little, so it does not show through a moving seam (P12-T17).
+  tuckSkinUnderClothes(filteredBody, clothes)
+
   // 4. Merge into one single BufferGeometry (1 draw call)
   const mergedGeometry = mergeGeometries(toMerge, false)
   for (const g of toMerge) g.dispose()
@@ -1473,6 +1515,36 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
   mesh.bind(clonedSkeleton, new THREE.Matrix4())
   attachPerObjectFadeSatSync(mesh)
 
+  if (faceVertexCount > 0) keepRanges.push([faceVertexStart, faceVertexStart + faceVertexCount])
+  let roundedGeometry: THREE.BufferGeometry | null = null
+  const setRounded = (rounded: boolean): void => {
+    if (rounded === (roundedGeometry !== null)) return
+    const from = mesh.geometry
+    if (rounded) {
+      roundedGeometry = roundBody(mergedGeometry, keepRanges, [faceVertexStart, faceVertexCount])
+      mesh.geometry = roundedGeometry
+    } else {
+      mesh.geometry = mergedGeometry
+    }
+    // Faces are animated and people fade by writing to the geometry being drawn:
+    // hand the current values over.
+    const uv = from.getAttribute('uv') as THREE.BufferAttribute
+    const toUv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute
+    for (let i = faceVertexStart; i < faceVertexStart + faceVertexCount; i += 1) {
+      toUv.setXY(i, uv.getX(i), uv.getY(i))
+    }
+    toUv.needsUpdate = true
+    for (const name of ['aFade', 'aSat']) {
+      const attr = mesh.geometry.getAttribute(name) as THREE.BufferAttribute
+      ;(attr.array as Float32Array).fill(from.getAttribute(name).getX(0))
+      attr.needsUpdate = true
+    }
+    if (!rounded) {
+      roundedGeometry?.dispose()
+      roundedGeometry = null
+    }
+  }
+
   const findBone = (name: string): THREE.Bone | null => {
     const idx = boneIndexByName.get(name)
     return idx !== undefined ? (clonedSkeleton.bones[idx] ?? null) : null
@@ -1490,8 +1562,10 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
     faceRegions,
     heightScale,
     morphSummary,
+    setRounded,
     dispose() {
       mergedGeometry.dispose()
+      roundedGeometry?.dispose()
       for (const extra of extraMeshes) {
         extra.geometry.dispose()
       }

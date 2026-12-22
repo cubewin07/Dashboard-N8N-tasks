@@ -55,12 +55,40 @@ describe('P12-T13 tessellatePN', () => {
     for (const m of radii(t).slice(24)) expect(m).toBeCloseTo(Math.SQRT1_2, 5)
   })
 
-  it('leaves skinned or morphing geometry alone and caches per source', () => {
+  it('leaves morphing geometry alone and caches per source', () => {
     const g = octahedron()
-    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(24 * 4), 4))
+    g.morphAttributes.position = [g.getAttribute('position').clone() as THREE.BufferAttribute]
     expect(tessellatePN(g).getAttribute('position').count).toBe(24)
     const src = octahedron()
     expect(tessellatedPart(src)).toBe(tessellatedPart(src))
+  })
+
+  it('P12-T16: blends bone weights, copies kept ranges and splits flat where asked', () => {
+    const g = octahedron(false, R)
+    const bones = new Uint16Array(24 * 4)
+    const weights = new Float32Array(24 * 4)
+    for (let i = 0; i < 24; i += 1) {
+      // Corners alternate between bone 3 alone and an even split of 3 and 5.
+      bones.set([3, 5, 0, 0], i * 4)
+      weights.set(i % 3 === 0 ? [1, 0, 0, 0] : [0.5, 0.5, 0, 0], i * 4)
+    }
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(bones, 4))
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4))
+    // Keep the first triangle; no bulge in the lower half.
+    const t = tessellatePN(g, { keep: [[0, 3]], flatAt: (_x, _y, z) => z < 0 })
+    expect(t.getIndex()!.count / 3).toBe(1 + 7 * 4)
+    expect(Array.from(t.getIndex()!.array.slice(0, 3))).toEqual([0, 1, 2])
+    const si = t.getAttribute('skinIndex')
+    const sw = t.getAttribute('skinWeight')
+    // First new point: between corners 3 (bone 3) and 4 (half and half).
+    expect([si.getX(24), si.getY(24)]).toEqual([3, 5])
+    expect(sw.getX(24)).toBeCloseTo(0.75, 6)
+    expect(sw.getY(24)).toBeCloseTo(0.25, 6)
+    const p = t.getAttribute('position')
+    for (let i = 24; i < p.count; i += 1) {
+      const r = Math.hypot(p.getX(i), p.getY(i), p.getZ(i)) / R
+      if (p.getZ(i) < -1e-6) expect(r).toBeCloseTo(Math.SQRT1_2, 4)
+    }
   })
 })
 
