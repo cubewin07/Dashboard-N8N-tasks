@@ -4,6 +4,71 @@ import { positionGroups } from './smoothNormals'
 
 /** How far out from the skin cloth may be and still count as covering it (m). */
 export const TUCK_REACH_M = 0.04
+/** How far a top's neckline stays below a jacket's (m). */
+export const NECKLINE_CLEAR_M = 0.004
+/** Only this much (m) below a jacket's highest point is looked at: collar and shoulders. */
+const NECKLINE_BAND_M = 0.09
+/** Points this close (m) beside the jacket's neck edge go under it as well… */
+const NECKLINE_SIDE_M = 0.02
+/** …unless they rise more than this (m) above it: a turtleneck stays in sight. */
+const NECKLINE_MAX_DROP_M = 0.035
+
+/**
+ * P12-T18: a collar worn under a jacket goes under it. Any point of the top that
+ * sits above the jacket's surface near the neck is lowered to just below it;
+ * so is the edge of its neckline right inside the jacket's opening. In place;
+ * returns how many points moved.
+ */
+export function tuckNecklineUnder(top: THREE.BufferGeometry, jacket: THREE.BufferGeometry): number {
+  const p = top.getAttribute('position')
+  const j = jacket.getAttribute('position')
+  const index = jacket.getIndex()
+  jacket.computeBoundingBox()
+  const from = jacket.boundingBox!.max.y - NECKLINE_BAND_M
+  const near: number[] = []
+  const n = index ? index.count : j.count
+  for (let i = 0; i + 2 < n; i += 3) {
+    const t = [0, 1, 2].map((c) => (index ? index.getX(i + c) : i + c))
+    if (t.some((v) => j.getY(v) > from)) near.push(...t)
+  }
+  const ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, -1, 0))
+  const a = new THREE.Vector3()
+  const b = new THREE.Vector3()
+  const c = new THREE.Vector3()
+  const hit = new THREE.Vector3()
+  const height = (x: number, z: number): number => {
+    ray.origin.set(x, jacket.boundingBox!.max.y + 1, z)
+    let surface = -Infinity
+    for (let t = 0; t < near.length; t += 3) {
+      a.fromBufferAttribute(j, near[t]!)
+      b.fromBufferAttribute(j, near[t + 1]!)
+      c.fromBufferAttribute(j, near[t + 2]!)
+      if (ray.intersectTriangle(a, b, c, false, hit)) surface = Math.max(surface, hit.y)
+    }
+    return surface
+  }
+  let moved = 0
+  for (let i = 0; i < p.count; i += 1) {
+    if (p.getY(i) < from) continue
+    let surface = height(p.getX(i), p.getZ(i))
+    if (surface === -Infinity) {
+      let low = Infinity
+      for (let d = 0; d < 8; d += 1) {
+        const at = (d * Math.PI) / 4
+        const h = height(p.getX(i) + Math.cos(at) * NECKLINE_SIDE_M, p.getZ(i) + Math.sin(at) * NECKLINE_SIDE_M)
+        if (h !== -Infinity) low = Math.min(low, h)
+      }
+      if (low === Infinity || p.getY(i) - low > NECKLINE_MAX_DROP_M) continue
+      surface = low
+    }
+    if (p.getY(i) <= surface - NECKLINE_CLEAR_M) continue
+    p.setY(i, surface - NECKLINE_CLEAR_M)
+    moved += 1
+  }
+  if (moved > 0) p.needsUpdate = true
+  return moved
+}
+
 /** How far covered skin moves in (m). */
 export const TUCK_DEPTH_M = 0.009
 /** Bare skin next to covered skin goes in by this share, so a hem does not cut into it. */

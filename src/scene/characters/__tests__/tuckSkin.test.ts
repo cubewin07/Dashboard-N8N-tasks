@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { TUCK_DEPTH_M, TUCK_EDGE_SHARE, tuckSkinUnderClothes } from '../tuckSkin'
+import { NECKLINE_CLEAR_M, TUCK_DEPTH_M, TUCK_EDGE_SHARE, tuckNecklineUnder, tuckSkinUnderClothes } from '../tuckSkin'
 
 /** An upright "arm" of radius 4 cm and a "sleeve" 1 cm outside it, over its upper half. */
 const arm = (): THREE.BufferGeometry => new THREE.CylinderGeometry(0.04, 0.04, 0.4, 12, 8, true)
@@ -25,5 +25,25 @@ describe('P12-T17 tuckSkinUnderClothes', () => {
 
   it('does nothing without clothes', () => {
     expect(tuckSkinUnderClothes(arm(), [])).toBe(0)
+  })
+})
+
+describe('P12-T18 tuckNecklineUnder', () => {
+  it('lowers a collar below the jacket, and keeps what stands in the neck opening', () => {
+    // A flat jacket shoulder at 1.4 m with a hole of 6 cm radius for the neck.
+    const jacket = new THREE.RingGeometry(0.06, 0.3, 24).rotateX(-Math.PI / 2).translate(0, 1.4, 0)
+    const collar = new THREE.BufferGeometry()
+    collar.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute([0.1, 1.42, 0, 0.03, 1.42, 0, 0.1, 1.38, 0, 0.1, 1.0, 0, 0.05, 1.42, 0, 0.05, 1.44, 0], 3),
+    )
+    expect(tuckNecklineUnder(collar, jacket)).toBe(2)
+    const p = collar.getAttribute('position')
+    expect(p.getY(0)).toBeCloseTo(1.4 - NECKLINE_CLEAR_M, 5)
+    expect(p.getY(1)).toBeCloseTo(1.42, 5)
+    expect(p.getY(2)).toBeCloseTo(1.38, 5)
+    expect(p.getY(3)).toBeCloseTo(1, 5)
+    expect(p.getY(4)).toBeCloseTo(1.4 - NECKLINE_CLEAR_M, 5) // the edge right beside the jacket
+    expect(p.getY(5)).toBeCloseTo(1.44, 5) // a tall neck
   })
 })

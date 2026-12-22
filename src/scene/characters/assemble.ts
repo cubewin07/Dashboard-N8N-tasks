@@ -12,7 +12,7 @@ import {
 } from './faceAnim'
 import { CHARACTER_CREASE_DEG, ensureSmoothNormals, HAIR_CREASE_DEG, smoothCornerValues } from './smoothNormals'
 import { tessellatedPart, tessellatePN } from './tessellate'
-import { tuckSkinUnderClothes } from './tuckSkin'
+import { tuckNecklineUnder, tuckSkinUnderClothes } from './tuckSkin'
 
 export const SHAPE_KEYS = [
   'Heavy',
@@ -1293,6 +1293,8 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
   /** Vertex ranges the close-up copy leaves alone: hair (round already, or under a hat) and the face. */
   const keepRanges: [number, number][] = []
   const clothes: THREE.BufferGeometry[] = []
+  let topGeom: THREE.BufferGeometry | null = null
+  let jacketGeom: THREE.BufferGeometry | null = null
   const pushHairRange = (hair: THREE.BufferGeometry): void => {
     const start = toMerge.reduce((sum, g) => sum + g.getAttribute('position').count, 0)
     keepRanges.push([start, start + hair.getAttribute('position').count])
@@ -1345,6 +1347,8 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
     if (kind === 'skinned') {
       partGeom = bakeMorphGeometry(srcGeom, morphSummary, morphTargetDictionary)
       if (surfaceForSlot(part.slot) !== CHAR_SURFACE.hair) clothes.push(partGeom)
+      if (part.slot === 'top') topGeom = partGeom
+      if (part.slot === 'outer') jacketGeom = partGeom
       bakeTintColors(partGeom, swatches)
       const uv = ensureFloatUvAttribute(partGeom)
       if (uv) {
@@ -1455,6 +1459,8 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
     normalizeForMerge(bakedFace, 1)
     toMerge.push(bakedFace)
   }
+
+  if (topGeom && jacketGeom) tuckNecklineUnder(topGeom, jacketGeom)
 
   // Skin under cloth goes in a little, so it does not show through a moving seam (P12-T17).
   tuckSkinUnderClothes(filteredBody, clothes)
