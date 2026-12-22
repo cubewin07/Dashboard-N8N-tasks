@@ -1,6 +1,7 @@
 import type { ApprovalLevel, EmployeeId, Iso, Priority, TaskId } from './primitives'
 import { LEVEL_RANK } from './primitives'
 import { effectivePriority } from './queue'
+import { bossIds } from './selectors'
 import type { OfficeState, ReviewItem, Task } from './work'
 
 /**
@@ -25,6 +26,8 @@ export interface WorkItem {
   waitingForId: EmployeeId | null
   /** In this stage since. */
   since: Iso
+  /** `since` is before today (Vietnam): the time alone would read as today's. */
+  sinceEarlierDay: boolean
   steps: JourneyStep[]
   /** Index in `steps` of where it is now. */
   at: number
@@ -37,7 +40,7 @@ const ICT_OFFSET_MS = 7 * 3_600_000
 const DAY_MS = 24 * 3_600_000
 const ictDay = (iso: Iso) => Math.floor((Date.parse(iso) + ICT_OFFSET_MS) / DAY_MS)
 
-function stageOf(task: Task, review: ReviewItem | undefined): WorkStage | null {
+function stageOf(task: Task, review: ReviewItem | undefined, bosses: ReadonlySet<EmployeeId>): WorkStage | null {
   switch (task.status) {
     case 'queued':
       return 'queued'
@@ -48,7 +51,8 @@ function stageOf(task: Task, review: ReviewItem | undefined): WorkStage | null {
     case 'blocked':
       return 'stuck'
     case 'in_review':
-      return review?.level === 'boss' ? 'boss' : 'review'
+      // The same rule as `bossQueue`: a lower review the boss stands in for waits for the boss too.
+      return review && (review.level === 'boss' || bosses.has(review.assigneeId)) ? 'boss' : 'review'
     case 'done':
       return 'done'
     default:
@@ -78,7 +82,7 @@ function openReviewByTask(state: OfficeState): Map<TaskId, ReviewItem> {
   return map
 }
 
-let last: { day: number; tasks: object; reviews: object; questions: object; help: object; result: Workflow } | null = null
+let last: { day: number; config: object; tasks: object; reviews: object; questions: object; help: object; result: Workflow } | null = null
 
 /** Every task by stage, the most pressing first; `done` holds today's, newest first. */
 export function workflow(state: OfficeState): Workflow {
@@ -86,6 +90,7 @@ export function workflow(state: OfficeState): Workflow {
   if (
     last &&
     last.day === today &&
+    last.config === state.config &&
     last.tasks === state.tasks &&
     last.reviews === state.reviews &&
     last.questions === state.questions &&
@@ -95,6 +100,7 @@ export function workflow(state: OfficeState): Workflow {
   }
   const result: Workflow = { queued: [], working: [], stuck: [], review: [], boss: [], done: [] }
   const reviews = openReviewByTask(state)
+  const bosses = bossIds(state.config)
   const waits = new Map<TaskId, { toId: EmployeeId | null; since: Iso }>()
   for (const h of Object.values(state.help)) {
     if (h.status === 'open' || h.status === 'accepted') waits.set(h.taskId, { toId: h.toId, since: h.createdAt })
@@ -106,7 +112,7 @@ export function workflow(state: OfficeState): Workflow {
   const scores = new Map<TaskId, number>()
   for (const task of Object.values(state.tasks)) {
     const review = reviews.get(task.id)
-    const stage = stageOf(task, review)
+    const stage = stageOf(task, review, bosses)
     if (!stage) continue
     if (stage === 'done' && (!task.finishedAt || ictDay(task.finishedAt) !== today)) continue
     const wait = stage === 'stuck' ? waits.get(task.id) : undefined
@@ -124,6 +130,7 @@ export function workflow(state: OfficeState): Workflow {
       holderId: reviewed?.assigneeId ?? task.assigneeId,
       waitingForId: wait?.toId ?? null,
       since,
+      sinceEarlierDay: ictDay(since) < today,
       ...journeyOf(task, review),
     })
   }
@@ -136,6 +143,7 @@ export function workflow(state: OfficeState): Workflow {
   }
   last = {
     day: today,
+    config: state.config,
     tasks: state.tasks,
     reviews: state.reviews,
     questions: state.questions,
@@ -176,7 +184,7 @@ export function journeyForPerson(
 ): { steps: JourneyStep[]; at: number } | null {
   const taskId = state.people[employeeId]?.taskId
   const task = taskId ? state.tasks[taskId] : undefined
-  if (!task || !stageOf(task, undefined)) return null
+  if (!task || ['cancelled', 'failed'].includes(task.status)) return null
   const review = Object.values(state.reviews).find(
     (r) => r.taskId === task.id && (r.status === 'pending' || r.status === 'in_review'),
   )

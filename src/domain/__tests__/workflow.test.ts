@@ -81,6 +81,29 @@ describe('workflow (P13-T04)', () => {
     expect(flow.boss[0]!.holderId).toBe('emp_boss')
   })
 
+  it('a lower review the boss stands in for waits for the boss, like in the queue', () => {
+    const boss = makeState().config.employees.find((e) => e.roleKey === 'owner')!
+    const state = stateOf([task('m', { status: 'in_review', requiredLevel: 'dept_manager' })], {
+      reviews: { rev_m: review('m', { level: 'dept_manager', assigneeId: boss.id }) },
+    })
+    expect(ids(workflow(state).boss)).toEqual(['task_m'])
+    expect(ids(workflow(state).boss)).toEqual(bossQueue(state).map((x) => x.taskId))
+  })
+
+  it('marks work that has waited since an earlier day', () => {
+    const flow = workflow(
+      stateOf([
+        task('today', { status: 'queued' }),
+        // 16:00 the day before, Vietnam time.
+        task('old', { status: 'queued', createdAt: '2026-11-10T09:00:00Z' }),
+      ]),
+    )
+    expect(Object.fromEntries(flow.queued.map((i) => [i.taskId, i.sinceEarlierDay]))).toEqual({
+      task_today: false,
+      task_old: true,
+    })
+  })
+
   it('counts only what was finished today in Vietnam, newest first', () => {
     const flow = workflow(
       stateOf([
