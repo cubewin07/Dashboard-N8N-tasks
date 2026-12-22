@@ -59,6 +59,9 @@ import {
   loopRate,
   stepFidget,
   stepTurnWeight,
+  isSeatedClip,
+  sitFootWeight,
+  sitLeanAt,
   TURN_STEP_TIME_SCALE,
   WALK_CLIP_SPEED_MPS,
   walkTimeScale,
@@ -178,6 +181,15 @@ interface CharacterSlot {
   turnStep: number
   turnAction: THREE.AnimationAction | null
   turnPlaying: boolean
+  /** P12-T15: spine bone and the pose the clip left on it (see `neckPose`). */
+  spineBone: THREE.Bone | null
+  spinePose: THREE.Quaternion
+  /** P12-T15: seconds into / length of the current sit-down or get-up (0 = none). */
+  sitLeanT: number
+  sitLeanTotal: number
+  /** P12-T15: foot and toe bones with their standing height, and the lift that keeps them on the floor. */
+  feet: { bone: THREE.Bone; restY: number }[]
+  footLift: number
   blink: BlinkState
   lastEyeState: EyeState | null
   /** P12: talking / singing / reacting mouth, and the cell last written (null = own). */
@@ -223,6 +235,9 @@ const TMP_HEAD_WORLD = new THREE.Vector3()
 const TMP_PARENT_QUAT = new THREE.Quaternion()
 const TMP_TURN_QUAT = new THREE.Quaternion()
 const TMP_UP = new THREE.Vector3()
+const TMP_BODY_QUAT = new THREE.Quaternion()
+const TMP_FOOT = new THREE.Vector3()
+const FOOT_BONES = ['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase'] as const
 
 function checkFailPattern(pattern: string | null, target: string): void {
   if (pattern && target.includes(pattern)) {
@@ -589,7 +604,7 @@ export class CharacterPeople implements PersonVisualSystem {
           ? resolution.seatOffsetY
           : slot.seatY + (resolution.seatOffsetY - slot.seatY) * (1 - Math.exp(-10 * dt))
       slot.seatPlaced = true
-      slot.wrapper.position.set(p.x, p.y + slot.seatY, p.z)
+      slot.wrapper.position.set(p.x, p.y + slot.seatY + slot.footLift, p.z)
       // Yaw first, then lean forward (X) and bank into the turn (Z), pivoting at the feet.
       slot.wrapper.rotation.set((p.lean ?? 0) * this.motion, p.yaw, (p.bank ?? 0) * this.motion, 'YXZ')
       slot.wrapper.scale.setScalar(scale)
@@ -811,6 +826,12 @@ export class CharacterPeople implements PersonVisualSystem {
       turnStep: 0,
       turnAction: null,
       turnPlaying: false,
+      spineBone: null,
+      spinePose: new THREE.Quaternion(),
+      sitLeanT: 0,
+      sitLeanTotal: 0,
+      feet: [],
+      footLift: 0,
       blink: createBlinkState(id),
       mouth: createMouthState(id),
       lastMouthCell: null,
@@ -852,6 +873,10 @@ export class CharacterPeople implements PersonVisualSystem {
     slot.turnAction = null
     slot.turnStep = 0
     slot.turnPlaying = false
+    slot.spineBone = null
+    slot.sitLeanTotal = 0
+    slot.feet = []
+    slot.footLift = 0
     slot.currentAction = null
     slot.currentClip = null
     slot.oneShotClip = null
@@ -1071,6 +1096,13 @@ export class CharacterPeople implements PersonVisualSystem {
       slot.needsPose = true
       slot.headBone = findNeckBone(assembled.mesh)
       if (slot.headBone) slot.neckPose.copy(slot.headBone.quaternion)
+      slot.spineBone = findBone(assembled.mesh, 'Spine')
+      if (slot.spineBone) slot.spinePose.copy(slot.spineBone.quaternion)
+      // Still in the rest pose and outside the wrapper: heights above the soles, unscaled.
+      slot.feet = FOOT_BONES.flatMap((name) => {
+        const bone = findBone(assembled.mesh, name)
+        return bone ? [{ bone, restY: bone.getWorldPosition(TMP_FOOT).y }] : []
+      })
       slot.wrapper.add(assembled.mesh)
 
       if (slot.desiredHash !== targetHash) {
@@ -1199,6 +1231,11 @@ export class CharacterPeople implements PersonVisualSystem {
           action.reset()
           // People do not all breathe, type or step in sync: each starts a loop at
           // their own phase; walk <-> carry_walk keeps the stride going.
+          // P12-T15: crossing between seated and standing bends the trunk forward.
+          if (!paused && this.motion > 0 && slot.currentClip !== null && isSeatedClip(slot.currentClip) !== isSeatedClip(targetName)) {
+            slot.sitLeanTotal = crossfadeSeconds(slot.currentClip, targetName) * 1.2
+            slot.sitLeanT = 0
+          }
           const previous = slot.currentAction
           action.time = clipStartPhase(
             targetName,
@@ -1229,9 +1266,27 @@ export class CharacterPeople implements PersonVisualSystem {
           // holds the neck still leaves last frame's turn in place. Take it out first, or
           // the turns add up and the head spins.
           slot.headBone?.quaternion.copy(slot.neckPose)
+          slot.spineBone?.quaternion.copy(slot.spinePose)
           this.applyTurnSteps(slot, mixer, clips, input, stepDt)
           mixer.update(stepDt)
           if (slot.headBone) slot.neckPose.copy(slot.headBone.quaternion)
+          if (slot.spineBone) slot.spinePose.copy(slot.spineBone.quaternion)
+          if (slot.sitLeanTotal > 0) {
+            slot.sitLeanT += stepDt
+            const progress = slot.sitLeanT / slot.sitLeanTotal
+            if (progress >= 1 || this.motion === 0) slot.sitLeanTotal = 0
+            const lean = sitLeanAt(progress, this.motion)
+            if (slot.spineBone && lean > 1e-4) pitchBone(slot.spineBone, slot.wrapper, lean)
+            // Blended knees do not match the blended hip height, so the feet would
+            // dip through the floor halfway: carry the body by what they are short.
+            let sunk = 0
+            for (const foot of slot.feet) {
+              const above = foot.bone.getWorldPosition(TMP_FOOT).y - slot.wrapper.position.y + slot.seatY
+              sunk = Math.max(sunk, foot.restY * slot.heightScale - above)
+            }
+            slot.footLift = sunk * sitFootWeight(progress, this.motion)
+            slot.wrapper.position.y = input.y + slot.seatY + slot.footLift
+          }
           // The head leads a turn, on top of the pose the mixer wrote.
           const lead = headLead(input.turnRate ?? 0, input.moveSpeed ?? 0, this.motion)
           slot.headTurn += (lead - slot.headTurn) * (1 - Math.exp(-9 * stepDt))
@@ -1446,6 +1501,22 @@ function turnBone(bone: THREE.Bone, angle: number): void {
   if (!parent) return
   parent.getWorldQuaternion(TMP_PARENT_QUAT)
   TMP_UP.set(0, 1, 0).applyQuaternion(TMP_PARENT_QUAT.invert())
+  TMP_TURN_QUAT.setFromAxisAngle(TMP_UP, angle)
+  bone.quaternion.premultiply(TMP_TURN_QUAT)
+}
+
+function findBone(mesh: THREE.Object3D, name: string): THREE.Bone | null {
+  const bones = (mesh as THREE.SkinnedMesh).skeleton?.bones
+  return bones?.find((b) => b.name === name) ?? null
+}
+
+/** Tip a bone forward (positive angle) about the body's left-right axis, like `turnBone`. */
+function pitchBone(bone: THREE.Bone, body: THREE.Object3D, angle: number): void {
+  const parent = bone.parent
+  if (!parent) return
+  parent.getWorldQuaternion(TMP_PARENT_QUAT)
+  body.getWorldQuaternion(TMP_BODY_QUAT)
+  TMP_UP.set(1, 0, 0).applyQuaternion(TMP_BODY_QUAT).applyQuaternion(TMP_PARENT_QUAT.invert())
   TMP_TURN_QUAT.setFromAxisAngle(TMP_UP, angle)
   bone.quaternion.premultiply(TMP_TURN_QUAT)
 }

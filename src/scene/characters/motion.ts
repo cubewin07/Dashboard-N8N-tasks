@@ -334,3 +334,34 @@ export function stepTurnWeight(
   const next = current + (target - current) * k
   return next < 1e-3 && target === 0 ? 0 : next
 }
+
+/**
+ * P12-T15: sitting down and getting up bend the trunk forward, over the feet,
+ * instead of the body sinking straight down. Peak forward lean of the `Spine`
+ * bone (rad, ~22°), on top of the clips' own crossfade.
+ */
+export const SIT_LEAN_RAD = 0.38
+
+/** True for clips played sitting (or lying at a desk / on a sofa). */
+export function isSeatedClip(clip: string | null): boolean {
+  return clip !== null && SEATED.has(clip)
+}
+
+/**
+ * Forward lean (rad) at `progress` (0..1) through a sit-down or get-up: rises
+ * and falls with the hips' travel, peaking halfway.
+ */
+export function sitLeanAt(progress: number, motion: number): number {
+  if (!(progress > 0) || progress >= 1 || motion === 0) return 0
+  return Math.sin(Math.PI * progress) ** 1.5 * SIT_LEAN_RAD * motion
+}
+
+/**
+ * How much of the floor correction applies at `progress` through a sit-down or
+ * get-up: all of it in between, none at either end, where the clips' own foot
+ * heights hold.
+ */
+export function sitFootWeight(progress: number, motion: number): number {
+  if (!(progress > 0) || progress >= 1 || motion === 0) return 0
+  return Math.min(1, Math.sin(Math.PI * progress) * 2.5)
+}

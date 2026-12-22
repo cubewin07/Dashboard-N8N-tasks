@@ -21,6 +21,10 @@ import {
   fidgetsFor,
   stepFidget,
   stepTurnWeight,
+  isSeatedClip,
+  SIT_LEAN_RAD,
+  sitFootWeight,
+  sitLeanAt,
   TURN_STEP_FROM,
   TURN_STEP_FULL,
   TURN_STEP_MAX,
@@ -271,5 +275,28 @@ describe('P12-T14 turn steps', () => {
     expect(w).toBe(0)
     expect(stepTurnWeight(0.5, 10, 'idle', 0, 1)).toBe(0.5)
     expect(stepTurnWeight(0.5, 10, 'idle', 0.1, 0)).toBe(0)
+  })
+})
+
+describe('P12-T15 sitting down and getting up', () => {
+  it('leans forward halfway and is upright at both ends', () => {
+    expect(sitLeanAt(0, 1)).toBe(0)
+    expect(sitLeanAt(1, 1)).toBe(0)
+    expect(sitLeanAt(0.5, 1)).toBeCloseTo(SIT_LEAN_RAD, 6)
+    expect(sitLeanAt(0.1, 1)).toBeLessThan(sitLeanAt(0.3, 1))
+    expect(sitLeanAt(0.5, 0)).toBe(0)
+  })
+
+  it('keeps the feet on the floor in between only', () => {
+    expect(sitFootWeight(0, 1)).toBe(0)
+    expect(sitFootWeight(1, 1)).toBe(0)
+    for (const p of [0.2, 0.5, 0.8]) expect(sitFootWeight(p, 1)).toBe(1)
+    expect(sitFootWeight(0.5, 0)).toBe(0)
+  })
+
+  it('knows seated clips from standing ones', () => {
+    expect(isSeatedClip('sit_type')).toBe(true)
+    expect(isSeatedClip('walk')).toBe(false)
+    expect(isSeatedClip(null)).toBe(false)
   })
 })

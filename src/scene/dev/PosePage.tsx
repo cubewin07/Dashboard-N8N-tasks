@@ -99,7 +99,18 @@ function idleTiles(z0: number): Tile[] {
   })
 }
 
-function Gallery({ tiles, full, spin = false }: { tiles: Tile[]; full: boolean; spin?: boolean }) {
+interface GalleryProps {
+  tiles: Tile[]
+  full: boolean
+  spin?: boolean
+  /** Pose the focused person switches to and back every 2.4 s. */
+  alt?: PoseKey | null
+  /** Playback speed (0.25 = slow motion). */
+  rate?: number
+}
+
+function Gallery({ tiles, full, spin = false, alt = null, rate = 1 }: GalleryProps) {
+  const clockRef = useRef(0)
   const rootRef = useRef<THREE.Group>(null)
   const peopleRef = useRef<PersonVisualSystem | null>(null)
   const indicatorsRef = useRef<PersonIndicators | null>(null)
@@ -128,10 +139,19 @@ function Gallery({ tiles, full, spin = false }: { tiles: Tile[]; full: boolean; 
   }, [full])
 
   useFrame((frame, delta) => {
-    const t = frame.clock.elapsedTime
+    const dt = Math.min(delta, 0.1) * rate
+    clockRef.current += dt
+    const t = clockRef.current
     if (peopleRef.current instanceof CharacterPeople) peopleRef.current.setCamera(frame.camera)
     tiles.forEach((tile) => {
       const input = tile.input
+      if (alt && tiles.length === 1) {
+        // `?alt=<pose>` (P12-T15): sit down / get up, over and over.
+        const pose = Math.floor(t / 2.4) % 2 === 0 ? (tile.caption as PoseKey) : alt
+        input.pose = pose
+        input.seated = isSeatedPose(pose)
+        return
+      }
       if (spin && tiles.length === 1) {
         // `?spin=1` (P12-T14): half a turn on the spot every 2.4 s, at the pace the
         // office turns people, so the turn steps can be judged.
@@ -157,7 +177,6 @@ function Gallery({ tiles, full, spin = false }: { tiles: Tile[]; full: boolean; 
       input.x = tile.x + Math.sin(t * 1.3) * 0.6
       input.yaw = Math.cos(t * 1.3) >= 0 ? Math.PI / 2 : -Math.PI / 2
     })
-    const dt = Math.min(delta, 0.1)
     const people = peopleRef.current
     if (!people) return
     people.sync(inputs, inputs.length, dt)
@@ -192,7 +211,8 @@ function Gallery({ tiles, full, spin = false }: { tiles: Tile[]; full: boolean; 
  * option with its pose and emote. `?gallery=idle` (where
  * `#/office?debug=idle` forwards) shows only the idle options. `?full=1`
  * draws the real characters (P12) instead of the capsules, for close-up QA;
- * with `?focus=<pose>&spin=1` the focused person turns on the spot (P12-T14).
+ * with `?focus=<pose>&spin=1` the focused person turns on the spot (P12-T14),
+ * with `&alt=<pose>` they switch to that pose and back (P12-T15); `&rate=0.25` is slow motion.
  */
 export function PosePage() {
   const [params] = useSearchParams()
@@ -215,6 +235,8 @@ export function PosePage() {
   }, [tiles, params])
   const side = params.get('side') === '1'
   const spin = params.get('spin') === '1'
+  const alt = POSE_KEYS.find((k) => k === params.get('alt')) ?? null
+  const rate = Math.min(1, Math.max(0.05, Number(params.get('rate')) || 1))
   const target: [number, number, number] = focus ? [focus.x, 0.82, focus.z] : [0, 0.6, 0]
   const camPos: [number, number, number] = focus
     ? side
@@ -235,7 +257,7 @@ export function PosePage() {
           <planeGeometry args={[60, 60]} />
           <meshStandardMaterial color={SCENE_PALETTE.people.labelOutline} roughness={1} />
         </mesh>
-        <Gallery tiles={focus ? [focus] : tiles} full={full} spin={spin} />
+        <Gallery tiles={focus ? [focus] : tiles} full={full} spin={spin} alt={alt} rate={rate} />
         <OrbitControls makeDefault target={target} />
       </Canvas>
     </div>
