@@ -86,6 +86,8 @@ const ExteriorSchema = z.object({
 const LifeSchema = z.object({
   /** Emissive node on a desk model that shows its owner's state. */
   deskScreen: z.string().min(1),
+  /** Desk chairs that turn and roll with their sitter (P13-T02). */
+  swivelChairs: z.array(z.string().min(1)).default([]),
   clock: z.object({ model: z.string().min(1), hour: z.string().min(1), minute: z.string().min(1) }),
   fan: z.object({ model: z.string().min(1), blades: z.string().min(1) }),
   aquarium: z.object({ model: z.string().min(1), fish: z.string().min(1) }),

@@ -18,6 +18,8 @@ import { buildFloorChips, type FloorLabelChip } from './FloorLabel'
 import { decodeFloorSummaries, encodeFloorSummaries } from './floorSummaryKey'
 import { Stairwell } from './Stairwell'
 import { StaticModels } from './StaticModels'
+import { splitChairs } from './chairModel'
+import { OfficeChairs } from './OfficeChairs'
 
 export interface BuildingProps {
   layout: BuildingLayout
@@ -72,6 +74,12 @@ export function Building({ layout, reducedMotion = false }: BuildingProps) {
     [layout, manifest],
   )
 
+  // Desk chairs move with their sitters, so they stay out of the static bake.
+  const { chairs, rest: scenery } = useMemo(
+    () => splitChairs(furniture, FURNITURE_MAP.life?.swivelChairs ?? EMPTY),
+    [furniture],
+  )
+
   // Shell first, then the floor in view, then the rest bottom to top (P06b §3.4,
   // T12). A change of floor re-orders the files that have not started yet.
   const loadFocusKey = mode === 'floor' ? focusedFloorKey : null
@@ -120,8 +128,14 @@ export function Building({ layout, reducedMotion = false }: BuildingProps) {
       />
       <StaticModels
         name="building-furniture"
-        placements={furniture}
+        placements={scenery}
         activeFloorIndex={activeFloorIndex}
+      />
+      <OfficeChairs
+        layout={layout}
+        placements={chairs}
+        activeFloorIndex={activeFloorIndex}
+        reducedMotion={reducedMotion}
       />
       <Exterior layout={layout} showSign={activeFloorIndex === null} />
       {shellReady ? (
