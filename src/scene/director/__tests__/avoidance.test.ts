@@ -6,10 +6,10 @@ import { TUNING } from '../tuning'
 import { runDirector } from './harness'
 
 /** Walking along a heading (0 = +z) at `speed`. */
-function mover(x: number, z: number, heading: number, speed: number): Mover {
+function mover(x: number, z: number, heading: number, speed: number, rank = 0): Mover {
   const hx = Math.sin(heading)
   const hz = Math.cos(heading)
-  return { x, z, hx, hz, vx: hx * speed, vz: hz * speed }
+  return { x, z, hx, hz, vx: hx * speed, vz: hz * speed, rank }
 }
 
 describe('avoid', () => {
@@ -41,6 +41,15 @@ describe('avoid', () => {
     const { pace } = avoid(mover(0, 0, 0, 1.3), [mover(0, 0.4, 0, 0.7)])
     expect(pace).toBeLessThan(0.8)
     expect(pace).toBeGreaterThanOrEqual(TUNING.separation.followPace)
+  })
+
+  it('two people walking exactly together part and fall in line', () => {
+    const a = mover(0, 0, 0, 1.3, 0)
+    const b = mover(0.02, 0, 0, 1.3, 1)
+    const forA = avoid(a, [b])
+    const forB = avoid(b, [a])
+    expect(Math.sign(forA.side)).toBe(-Math.sign(forB.side))
+    expect([forA.pace, forB.pace].filter((v) => v < 1)).toHaveLength(1)
   })
 
   it('never leaves the line by more than the limit', () => {

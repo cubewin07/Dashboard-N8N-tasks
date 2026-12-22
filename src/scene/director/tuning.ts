@@ -109,6 +109,8 @@ export const TUNING = {
     /** Closing in on somebody slower: from this gap (m) down to this share of the pace. */
     followGap: 0.95,
     followPace: 0.45,
+    /** Two people going the same way fall in line when closer than this (m). */
+    closeGap: 0.6,
   },
 
   elevator: {

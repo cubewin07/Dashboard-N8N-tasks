@@ -19,6 +19,8 @@ export interface Mover {
   /** Unit vector the body faces. */
   hx: number
   hz: number
+  /** Settles who gives way when two are exactly level: the higher number does. */
+  rank: number
 }
 
 export interface Avoidance {
@@ -36,7 +38,7 @@ export function rightOf(hx: number, hz: number): { x: number; z: number } {
 }
 
 export function avoid(self: Mover, others: readonly Mover[], count = others.length): Avoidance {
-  const { radius, lookAhead, reach, maxOffset, followGap, followPace } = TUNING.separation
+  const { radius, lookAhead, reach, maxOffset, followGap, followPace, closeGap } = TUNING.separation
   const right = rightOf(self.hx, self.hz)
   let toRight = 0
   let toLeft = 0
@@ -50,6 +52,12 @@ export function avoid(self: Mover, others: readonly Mover[], count = others.leng
     const ahead = dx * self.hx + dz * self.hz
     // Whoever is clearly behind does the avoiding.
     if (ahead < -0.15) continue
+
+    const alike = o.hx * self.hx + o.hz * self.hz
+    const moving = Math.hypot(o.vx, o.vz) > 0.1
+    /** Going my way: we stay together unless one of us gives way. */
+    const together = moving && alike > 0.5
+    const givesWay = ahead > 0.1 || (ahead > -0.1 && o.rank < self.rank)
 
     // When, and how far apart, the two are at their closest.
     const rvx = o.vx - self.vx
@@ -66,7 +74,9 @@ export function avoid(self: Mover, others: readonly Mover[], count = others.leng
       const need = (radius - Math.abs(lateral)) * urgency
       if (need > 0) {
         // Somebody passing on my right pushes me left; dead ahead, I keep right.
-        if (lateral > 0.08) toLeft = Math.max(toLeft, need)
+        // Level with a companion we part to either side; both to the right would keep us stuck.
+        const level = Math.abs(lateral) <= 0.08
+        if (lateral > 0.08 || (level && together && !givesWay)) toLeft = Math.max(toLeft, need)
         else toRight = Math.max(toRight, need)
       }
     }
@@ -77,6 +87,10 @@ export function avoid(self: Mover, others: readonly Mover[], count = others.leng
     const across = Math.abs(dx * right.x + dz * right.z)
     if (along > 0.1 && along < own && ahead > 0 && ahead < followGap && across < radius * 0.6) {
       pace = Math.min(pace, followPace + (1 - followPace) * clamp01(ahead / followGap))
+    }
+    // Same way, same speed, too close: one of the two falls back.
+    if (together && givesWay && d2 < closeGap * closeGap) {
+      pace = Math.min(pace, followPace + (1 - followPace) * (Math.sqrt(d2) / closeGap))
     }
   }
   // Squeezed from both sides: straight on is the fairest gap.

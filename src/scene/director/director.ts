@@ -250,7 +250,7 @@ export class Director {
   /** Scratch for `separate`, reused every tick. */
   private readonly movers: Mover[] = []
   private readonly near: Mover[] = []
-  private readonly self: Mover = { x: 0, z: 0, vx: 0, vz: 0, hx: 0, hz: 1 }
+  private readonly self: Mover = { x: 0, z: 0, vx: 0, vz: 0, hx: 0, hz: 1, rank: 0 }
 
   private state: OfficeState | null = null
   private lastSeq = -1
@@ -1330,7 +1330,7 @@ export class Director {
           sim.inCar = -1
         }
         const door = elevatorDoorPoint(floor, Math.max(0, agent.car))
-        const moving = this.steer(agent, door, TUNING.walkSpeed * agent.fast, dt)
+        const moving = this.steer(agent, door, TUNING.walkSpeed * agent.fast * agent.yield, dt)
         sim.pose = this.walkPose(agent)
         if (moving) return false
         this.elevatorSystem.release(agent.id)
@@ -1904,7 +1904,7 @@ export class Director {
     const { driftSpeed } = TUNING.separation
     const order = this.order
     const movers = this.movers
-    while (movers.length < order.length) movers.push({ x: 0, z: 0, vx: 0, vz: 0, hx: 0, hz: 1 })
+    while (movers.length < order.length) movers.push({ x: 0, z: 0, vx: 0, vz: 0, hx: 0, hz: 1, rank: 0 })
     for (let i = 0; i < order.length; i += 1) {
       const agent = order[i]!
       const { sim } = agent
@@ -1916,6 +1916,7 @@ export class Director {
       m.hz = Math.cos(sim.heading)
       m.vx = m.hx * speed
       m.vz = m.hz * speed
+      m.rank = i
     }
     for (let i = 0; i < order.length; i += 1) {
       const agent = order[i]!
@@ -1941,6 +1942,7 @@ export class Director {
         this.self.vz = me.vz
         this.self.hx = me.hx
         this.self.hz = me.hz
+        this.self.rank = me.rank
         const { side, pace } = avoid(this.self, near, count)
         agent.yield = pace
         if (side !== 0) {
