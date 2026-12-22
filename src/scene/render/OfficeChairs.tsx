@@ -7,7 +7,7 @@ import { getModelParts, type ModelPart } from './assets/modelStore'
 import { useArtLayout } from './assets/useArtLayout'
 import type { Placement } from './assets/placements'
 import { useModelsVersion } from './assets/useModels'
-import { chairSeats, sitterTurnOf, type ChairSeat } from './chairModel'
+import { bodyNear, chairSeats, sitterTurnOf, type ChairSeat } from './chairModel'
 import { createChair, stepChair, type ChairState } from './chairMotion'
 import { peopleRuntime } from './peopleRuntime'
 import { isCutAway } from './place'
@@ -22,8 +22,12 @@ function writeChair(mesh: THREE.InstancedMesh, i: number, seat: ChairSeat, chair
     mesh.setMatrixAt(i, HIDDEN)
     return
   }
-  const { placement: p, backX, backZ } = seat
-  tmp.position.set(p.position[0] + backX * chair.slide, p.position[1], p.position[2] + backZ * chair.slide)
+  const { placement: p, backX, backZ, sideX, sideZ } = seat
+  tmp.position.set(
+    p.position[0] + backX * chair.back + sideX * chair.side,
+    p.position[1],
+    p.position[2] + backZ * chair.back + sideZ * chair.side,
+  )
   tmp.rotation.set(0, p.rotY + chair.turn, 0)
   tmp.updateMatrix()
   mesh.setMatrixAt(i, tmp.matrix)
@@ -72,12 +76,14 @@ function ChairBatch({ parts, seats, states, activeFloorIndex, reducedMotion }: C
     if (!director || peopleRuntime.moveFactor <= 0) return
     const dt = Math.min(delta, MAX_DT)
     const motion = reducedMotion ? 0 : 1
+    const people = director.people()
     for (let i = 0; i < seats.length; i += 1) {
       const seat = seats[i]!
       if (!seat.ownerId) continue
       const chair = stateOf(states, seat.key)
       const turn = sitterTurnOf(seat, director.person(seat.ownerId))
-      if (!stepChair(chair, turn, dt, seat.seed, motion)) continue
+      const body = turn === null && motion > 0 ? bodyNear(seat, people, chair) : null
+      if (!stepChair(chair, turn, body, dt, seat.seed, motion)) continue
       const hidden = isCutAway(seat.placement.floorIndex, activeFloorIndex)
       for (const mesh of meshes.current) {
         if (!mesh) continue
@@ -110,7 +116,7 @@ export interface OfficeChairsProps {
   reducedMotion?: boolean
 }
 
-/** P13-T02: desk chairs turn with their sitter and roll back when they get up. */
+/** P13-T02, T09: desk chairs turn with their sitter, roll back when they get up and give way to legs. */
 export function OfficeChairs({ layout, placements, activeFloorIndex, reducedMotion = false }: OfficeChairsProps) {
   const art = useArtLayout(layout)
   const version = useModelsVersion()

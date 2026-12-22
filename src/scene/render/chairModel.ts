@@ -4,6 +4,7 @@ import { deskStationOf } from '@/scene/director/stations'
 import type { PersonSim } from '@/scene/director/types'
 import type { BuildingLayout } from '@/scene/layout'
 import type { Placement } from './assets/placements'
+import type { ChairBody } from './chairMotion'
 
 /** Which chairs move, whose they are, and how their owner is sitting. Pure. */
 
@@ -20,6 +21,9 @@ export interface ChairSeat {
   /** World direction the chair rolls when pushed back. */
   backX: number
   backZ: number
+  /** World direction of the chair frame's `side` axis. */
+  sideX: number
+  sideZ: number
   /** The chair's own number in [0, 1). */
   seed: number
 }
@@ -56,6 +60,8 @@ export function chairSeats(layout: BuildingLayout, placements: readonly Placemen
       z: station?.seat.z ?? 0,
       backX: -Math.sin(yaw),
       backZ: -Math.cos(yaw),
+      sideX: Math.cos(heading),
+      sideZ: Math.sin(heading),
       seed: (hashString(`chair:${key}`) % 1000) / 1000,
     }
   })
@@ -72,4 +78,33 @@ export function sitterTurnOf(
   if (!sim || !sim.seated || !sim.visible || sim.floorIndex !== seat.placement.floorIndex) return null
   if (Math.hypot(sim.x - seat.x, sim.z - seat.z) > SEAT_REACH) return null
   return seat.heading - sim.heading
+}
+
+/** Nobody further than this from the desk place (m) can touch its chair. */
+const BODY_REACH = 1
+const body: ChairBody = { back: 0, side: 0 }
+
+/** Whoever is on their feet nearest to this chair's place, in its frame; null when nobody is close. */
+export function bodyNear(
+  seat: ChairSeat,
+  people: readonly Pick<PersonSim, 'seated' | 'visible' | 'floorIndex' | 'x' | 'z'>[],
+  chair: ChairBody,
+): ChairBody | null {
+  const sin = Math.sin(seat.heading)
+  const cos = Math.cos(seat.heading)
+  let best = Infinity
+  for (const p of people) {
+    if (p.floorIndex !== seat.placement.floorIndex || p.seated || !p.visible) continue
+    const dx = p.x - seat.x
+    const dz = p.z - seat.z
+    if (Math.abs(dx) > BODY_REACH || Math.abs(dz) > BODY_REACH) continue
+    const back = -(dx * sin + dz * cos)
+    const side = dx * cos - dz * sin
+    const d = Math.hypot(back - chair.back, side - chair.side)
+    if (d >= best) continue
+    best = d
+    body.back = back
+    body.side = side
+  }
+  return best < Infinity ? body : null
 }
