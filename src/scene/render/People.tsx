@@ -24,7 +24,7 @@ import { toWorldX, toWorldZ } from './coords'
 import { ElevatorCars } from './ElevatorCars'
 import { LocomotionTracker, type LocomotionTarget } from './locomotion'
 import { lodBand, lodRuntime, overrideBand, type LodBand, type LodOverride } from './lod'
-import { NameLabels, type NameLabelsHandle } from './NameLabels'
+import { NAME_LIFT, NameLabels, type NameLabelsHandle } from './NameLabels'
 import { SCENE_PALETTE } from './palette'
 import { peopleRuntime, resetPeopleRuntime, type PersonSight } from './peopleRuntime'
 import { PersonIndicators } from './PersonIndicators'
@@ -39,6 +39,8 @@ export interface PeopleProps {
 }
 
 const FONT_URL = `${import.meta.env.BASE_URL}assets/fonts/BeVietnamPro-SemiBold.ttf`
+/** The hovered, followed or selected person's name (m, before distance scaling). */
+const LABEL_FONT_SIZE = 0.3
 const IS_DEV = Boolean(import.meta.env.DEV)
 
 /** Longest task title shown under a name (near band). */
@@ -531,6 +533,13 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
 
     const shownId = ui.hoveredId ?? ui.followedId ?? ui.selectedId
     const names = tintsRef.current.names
+    // The one big label: readable from the overview and not huge up close.
+    let labelScale = 1
+    const shownOnScreen = shownId !== null && visual.headOf(shownId, tmpHead)
+    if (shownOnScreen) {
+      tmpHead.y += NAME_LIFT
+      labelScale = Math.max(0.8, Math.min(4.5, frame.camera.position.distanceTo(tmpHead) / 14))
+    }
     peopleRuntime.namesInUse =
       namesRef.current?.update({
         inputs,
@@ -538,6 +547,9 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
         visual,
         camera: frame.camera,
         excludeId: shownId,
+        excludeLabel: shownOnScreen
+          ? { text: names.get(shownId) ?? '', fontSize: LABEL_FONT_SIZE * labelScale }
+          : null,
         textOf: (id) => {
           const name = names.get(id) ?? ''
           const taskId = state.people[id]?.taskId
@@ -548,16 +560,11 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
 
     const label = labelRef.current
     if (label) {
-      const id = shownId
-      if (id && visual.headOf(id, tmpHead)) {
-        label.visible = true
-        label.position.set(tmpHead.x, tmpHead.y + 0.3, tmpHead.z)
+      label.visible = shownOnScreen
+      if (shownOnScreen) {
+        label.position.copy(tmpHead)
         label.quaternion.copy(frame.camera.quaternion)
-        // Readable from the overview and not huge up close.
-        const dist = frame.camera.position.distanceTo(label.position)
-        label.scale.setScalar(Math.max(0.8, Math.min(4.5, dist / 14)))
-      } else {
-        label.visible = false
+        label.scale.setScalar(labelScale)
       }
     }
 
@@ -586,7 +593,7 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
         ref={labelRef}
         visible={false}
         font={FONT_URL}
-        fontSize={0.3}
+        fontSize={LABEL_FONT_SIZE}
         anchorX="center"
         anchorY="bottom"
         color={SCENE_PALETTE.people.label}
