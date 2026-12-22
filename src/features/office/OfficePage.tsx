@@ -12,6 +12,7 @@ import { officeExtensions } from '@/office/extensions'
 import { useDiagnostics } from '@/office/diagnostics'
 import { TourButton, TourOverlay } from './tour/TourOverlay'
 import { View3dOptIn } from './View3dOptIn'
+import { WorkflowStrip } from './WorkflowStrip'
 
 const LazyOfficeCanvas = lazy(() => import('@/scene/OfficeCanvas'))
 
@@ -86,6 +87,7 @@ export function OfficePage() {
           </p>
         )}
         {ControlPanel ? <ControlPanel /> : null}
+        <WorkflowStrip />
         <OrgTabs compact />
       </div>
     )
@@ -112,6 +114,8 @@ export function OfficePage() {
       />
 
       {phase === 'failed' ? <LoadErrorState onRetry={retry} /> : null}
+
+      <WorkflowStrip overScene />
 
       <div className="relative space-y-4">
         {ControlPanel ? (
@@ -142,7 +146,7 @@ export function OfficePage() {
               <div
                 role="status"
                 aria-busy="true"
-                className="h-[calc(100dvh-11rem)] min-h-[420px] w-full"
+                className="h-[calc(100dvh-15.5rem)] min-h-[420px] w-full"
               >
                 <span className="sr-only">{t.office.loadingCanvas}</span>
                 <Skeleton className="h-full w-full rounded-[14px]" />

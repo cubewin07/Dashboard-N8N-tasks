@@ -1,0 +1,30 @@
+import { expect, test } from '@playwright/test'
+
+// P13-T04: the work-flow strip counts work by stage; picking a task leads to whoever has it.
+
+test('a stage opens to its tasks, and a task leads to its holder', async ({ page }, info) => {
+  await page.goto('./#/login')
+  await page.locator('#login-email').fill('boss@demo.local')
+  await page.locator('#login-password').fill('123456')
+  await page.locator('button[type="submit"]').click()
+
+  const strip = page.locator('[data-workflow]')
+  await expect(strip).toBeVisible({ timeout: 30_000 })
+  await expect(strip.locator('[data-work-stage]')).toHaveCount(6)
+
+  const working = strip.locator('[data-work-stage="working"]')
+  await expect(working.locator('[data-work-count]')).not.toHaveText('0', { timeout: 45_000 })
+  await working.click()
+  const item = strip.locator('[data-work-list="working"] [data-work-item]').first()
+  await expect(item).toBeVisible()
+  await page.screenshot({ path: info.outputPath('p13-workflow.png') })
+  await item.click()
+  await expect(page.locator('[data-person-drawer]')).toBeVisible()
+
+  // Over the scene the list gets out of the way; in 2D it stays.
+  const list = strip.locator('[data-work-list]')
+  await expect(list).toHaveCount(info.project.name === 'desktop' ? 0 : 1)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0)
+})

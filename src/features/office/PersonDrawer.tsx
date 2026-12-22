@@ -11,6 +11,7 @@ import { consumeKeepFocus } from './drawerFocus'
 import { swatchHex } from './legendModel'
 import { findPerson } from './peopleListModel'
 import { EMPTY_FACTS, personFacts, type PersonFacts } from './personFactsModel'
+import { TaskJourney } from './TaskJourney'
 import { usePeopleDirectory } from './usePeopleDirectory'
 
 export interface PersonDrawerProps {
@@ -86,7 +87,7 @@ export function PersonDrawer({ placement = 'screen', className }: PersonDrawerPr
 
   if (!person) return null
 
-  const { activity, pileCount, queueCount, taskTitle, carrying, waiting } = facts
+  const { activity, pileCount, queueCount, taskTitle, journey, carrying, waiting } = facts
   const platform = facts.platformKey
     ? (config?.platforms.find((p) => p.key === facts.platformKey) ?? null)
     : null
@@ -173,6 +174,15 @@ export function PersonDrawer({ placement = 'screen', className }: PersonDrawerPr
         >
           {taskTitle || t.office.drawer.noTask}
         </dd>
+
+        {journey && (
+          <>
+            <dt className="text-muted-foreground">{t.office.drawer.journey}</dt>
+            <dd data-drawer-field="journey" className="flex min-w-0 items-center">
+              <TaskJourney steps={journey.steps} at={journey.at} showLabel />
+            </dd>
+          </>
+        )}
 
         <dt className="text-muted-foreground">{t.office.drawer.platform}</dt>
         <dd

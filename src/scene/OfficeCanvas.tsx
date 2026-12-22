@@ -486,7 +486,7 @@ export function OfficeCanvas() {
       data-camera-mode-state={mode}
       data-focused-floor={focusedFloorKey ?? ''}
       style={{ cursor: hoveredFloorKey || personHovered ? 'pointer' : 'default' }}
-      className="relative h-[calc(100dvh-11rem)] min-h-[460px] w-full overflow-hidden rounded-[14px] border border-border bg-surface"
+      className="relative h-[calc(100dvh-15.5rem)] min-h-[460px] w-full overflow-hidden rounded-[14px] border border-border bg-surface"
     >
       <Canvas
         key={recovery.canvasKey}
