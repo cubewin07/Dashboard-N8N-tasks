@@ -7,6 +7,7 @@ export const common: typeof vi = {
     errorTitle: 'Could not reach the server',
     errorBody: 'Check your connection and try again.',
   },
+  loadingPage: 'Opening the page…',
   nav: {
     skipToMain: 'Skip to main content',
     office: 'Office',

@@ -1,4 +1,6 @@
 import { lazy, Suspense, type ReactNode } from 'react'
+import { ListSkeleton } from '@/components'
+import { useI18n } from '@/i18n'
 import { useAuth } from './auth'
 import { can } from './roles'
 import { UnknownRoute } from './RoleGuard'
@@ -18,8 +20,9 @@ const AdminPage = lazy(async () => ({
  */
 function Gated({ area, children }: { area: Parameters<typeof can>[1]; children: ReactNode }) {
   const { session } = useAuth()
+  const { t } = useI18n()
   if (!can(session?.role, area)) return <UnknownRoute />
-  return <Suspense fallback={null}>{children}</Suspense>
+  return <Suspense fallback={<ListSkeleton label={t.common.loadingPage} />}>{children}</Suspense>
 }
 
 export function OfficeRoute() {
