@@ -44,6 +44,9 @@ Make bodies and things behave as if they take up space, and make it visible how 
 | … walker with a seated person, seconds | 44.8 / 42.7 / 46.1 | 2.4 / 1.7 / 1.7 |
 | … two walkers, seconds | 21.0 / 25.1 / 21.3 | 15.8 / 13.7 / 14.7 |
 | Papers delivered (30×) | 575 | 575 |
+| Frames a second overview / floor / follow (80 people, `crowded`, real GPU on the dev Mac) | – | 60 / 60 / 60 |
+| Draw calls, same views (budget 600 overview, 350 floor) | – | 259 / 163 / 110 |
+| Director tick average, ms, same views (budget 2) | – | 0.21 / 0.30 / 0.37 |
 
 What is left is mostly walkers crossing at corners and lift doors.
 
