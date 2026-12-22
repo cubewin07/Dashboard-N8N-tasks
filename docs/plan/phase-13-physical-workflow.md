@@ -27,12 +27,15 @@ Make bodies and things behave as if they take up space, and make it visible how 
 - The office was blank after a first sign-in, until a reload (`src/app/gatedRoutes.tsx`). `/admin` had the same fault.
 - Tall and short people's steps now match the ground they cover.
 
-### T06–T10 Second pass, after filming people up close
+### T06–T13 Later passes, after filming people up close
 - **T06** Two people walking the same way too close together part, and one falls in behind the other. People stepping out of a lift slow down for whoever is in front (`avoidance.ts`, `closeGap`).
 - **T07** Fix: a glance added up frame after frame in clips that hold the neck still, so a seated person's head could turn all the way round. The neck now starts each frame from the pose the clip left (`CharacterVisual.tsx`, `neckPose`).
-- **T08** Names never print over each other: the more important one stays (selected, then working, then nearest). The followed person's name sits above their status icon instead of on it (`labelDeclutter.ts`).
+- **T08** Names never print over each other: the more important one stays (selected, then working, then nearest), and a name keeps off other people's status icons. The followed person's name sits above their status icon instead of on it (`labelDeclutter.ts`).
 - **T09** Chairs give way to legs: whoever leaves a desk pushes the chair back and aside instead of walking through it. It stays where it was left until its owner sits down again (`chairMotion.ts`, `bodyNear`).
 - **T10** A dot runs along "Dòng việc" when a task changes stage (`useStageMoves.ts`). Decoration only: none under reduced motion, and none when more than four move at once (a jump in time).
+- **T11** A paper taken off a pile lifts and goes to its owner instead of vanishing (`takenSheet` in `pileDrop.ts`).
+- **T12** Papers are carried level in both hands. The distance between the hands decides between the one-hand and two-hand grip, so it blends with the clips (`TWO_HANDS` in `props.ts`).
+- **T13** Fix: at laptop widths the simulator panel covered the end of the view toolbar, "Chú giải" included. The toolbar now goes by the room it has: labels give way to icons with tooltips (`CameraModeBar.tsx`).
 - Papers still in the air keep falling when another one arrives.
 
 ## 3. Design choices
@@ -56,8 +59,8 @@ Make bodies and things behave as if they take up space, and make it visible how 
 | … two walkers, seconds | 21.0 / 25.1 / 21.3 | 9.0 / 10.1 / 11.7 |
 | Papers delivered (30×) | 575 | 575 |
 | Frames a second overview / floor / follow (80 people, `crowded`, real GPU on the dev Mac) | – | 60 / 60 / 60 |
-| Draw calls, same views (budget 600 overview, 350 floor) | – | 270 / 147 / 83 |
-| Director tick average, ms, same views (budget 2) | – | 0.20 / 0.32 / 0.41 |
+| Draw calls, same views (budget 600 overview, 350 floor) | – | 270 / 143 / 83 |
+| Director tick average, ms, same views (budget 2) | – | 0.21 / 0.30 / 0.32 |
 
 What is left is mostly walkers crossing at corners and lift doors.
 
@@ -72,3 +75,5 @@ What is left is mostly walkers crossing at corners and lift doors.
 8. Sign out, sign in: the office appears without a reload.
 9. Zoom in on a row of desks for a minute: heads glance left and right and never turn all the way round; names do not cover each other.
 10. Watch "Dòng việc" at 30×: a small dot runs from the stage a task leaves to the one it reaches.
+11. Follow somebody who carries papers: the sheet lies between both hands. At a reviewer's desk a paper that is taken goes to the reviewer.
+12. Make the window about 1280 px wide: every button of the view toolbar is visible and has a tooltip.
