@@ -25,6 +25,13 @@ describe('name labels keep apart (P13-T06)', () => {
     expect(space.claim(at(2.2), true)).toBe(true)
   })
 
+  it('keeps off other people\'s icons but not off its own', () => {
+    const space = new LabelSpace()
+    space.reserve(at(0), 'mai')
+    expect(space.claim(at(0.2), true, 'an')).toBe(false)
+    expect(space.claim(at(0.2), true, 'mai')).toBe(true)
+  })
+
   it('starts every frame empty', () => {
     const space = new LabelSpace()
     space.reserve(at(0))
