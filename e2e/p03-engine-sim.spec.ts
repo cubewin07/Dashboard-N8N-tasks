@@ -23,17 +23,10 @@ async function gotoRoute(page: Page, route: string) {
 test.describe('P03 engine sim and wiring (P03-T18)', () => {
   test('P03-T16: sim control panel controls speed and triggers scenarios', async ({
     page,
-  }, testInfo) => {
+  }) => {
     await loginAsBoss(page)
 
-    const isPhone = testInfo.project.name === 'phone'
-    if (isPhone) {
-      const panelOnHome = page.locator('[data-sim-control-panel]')
-      if (!(await panelOnHome.isVisible())) {
-        const moreBtn = page.getByRole('button', { name: /Thêm|More/i })
-        await moreBtn.click()
-      }
-    }
+    // On the home page on both layouts; it arrives with the route's chunk, just after the URL.
     await expect(page.locator('[data-sim-control-panel]').first()).toBeVisible({
       timeout: 15_000,
     })
