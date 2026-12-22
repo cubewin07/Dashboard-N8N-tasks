@@ -418,6 +418,16 @@ describe('CharacterVisual / CharacterPeople (P07b-T09, T13)', () => {
     expect(head('emp_look_a')).toBeGreaterThan(0.3)
     expect(head('emp_look_b')).toBeLessThan(-0.5)
     expect(head('emp_look_far')).toBe(0)
+    // These clips leave the neck alone, so three.js never rewrites it: the turn must
+    // still be the glance itself, not ten seconds of glances added up.
+    const neck = (id: string) => {
+      const { headBone, neckPose } = (
+        system as unknown as { slots: Map<string, { headBone: THREE.Bone; neckPose: THREE.Quaternion }> }
+      ).slots.get(id)!
+      return headBone.quaternion.angleTo(neckPose)
+    }
+    expect(neck('emp_look_a')).toBeCloseTo(Math.abs(head('emp_look_a')), 1)
+    expect(neck('emp_look_b')).toBeCloseTo(Math.abs(head('emp_look_b')), 1)
     system.dispose()
   })
 

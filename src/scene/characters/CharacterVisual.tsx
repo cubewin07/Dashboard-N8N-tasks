@@ -153,6 +153,8 @@ interface CharacterSlot {
   locoHold: boolean
   /** P12: neck bone for the procedural head lead (null until assembled / missing). */
   headBone: THREE.Bone | null
+  /** The neck as the clips left it, before the head lead and glances turned it. */
+  neckPose: THREE.Quaternion
   /** P12: eased head turn (rad). */
   headTurn: number
   /** Write the pose on the next step even at stepDt 0 (new clip or body while paused). */
@@ -787,6 +789,7 @@ export class CharacterPeople implements PersonVisualSystem {
       seatPlaced: false,
       locoHold: false,
       headBone: null,
+      neckPose: new THREE.Quaternion(),
       headTurn: 0,
       needsPose: true,
       gazeId: null,
@@ -1051,6 +1054,7 @@ export class CharacterPeople implements PersonVisualSystem {
       slot.mixer = new THREE.AnimationMixer(assembled.mesh)
       slot.needsPose = true
       slot.headBone = findNeckBone(assembled.mesh)
+      if (slot.headBone) slot.neckPose.copy(slot.headBone.quaternion)
       slot.wrapper.add(assembled.mesh)
 
       if (slot.desiredHash !== targetHash) {
@@ -1162,9 +1166,13 @@ export class CharacterPeople implements PersonVisualSystem {
           // Paused (stepDt 0): still write the pose once after a clip change or a new
           // body, so nobody stands in the bind pose until the office resumes.
           slot.needsPose = false
+          // The mixer rewrites a bone only when its animated value changes, so a clip that
+          // holds the neck still leaves last frame's turn in place. Take it out first, or
+          // the turns add up and the head spins.
+          slot.headBone?.quaternion.copy(slot.neckPose)
           mixer.update(stepDt)
-          // The head leads a turn. Applied right after the mixer wrote the pose, so it
-          // never accumulates (every clip animates the neck).
+          if (slot.headBone) slot.neckPose.copy(slot.headBone.quaternion)
+          // The head leads a turn, on top of the pose the mixer wrote.
           const lead = headLead(input.turnRate ?? 0, input.moveSpeed ?? 0, this.motion)
           slot.headTurn += (lead - slot.headTurn) * (1 - Math.exp(-9 * stepDt))
           // Glances toward people nearby ease in slower than the turn lead (P12).
