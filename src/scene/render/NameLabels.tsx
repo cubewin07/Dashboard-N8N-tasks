@@ -82,7 +82,7 @@ function boxOf(camera: THREE.Camera, at: THREE.Vector3, text: string, fontSize: 
 
 /**
  * Names over people on near floors (P05-T13, R12): a fixed pool of troika
- * texts (max `lod.maxNames`), given to the selected person first, then
+ * texts (max `lod.maxNames`), given to the selected and followed person first, then
  * working people, then the rest, nearest first. Nothing is shown on mid or
  * far floors, and a name that would cover a more important one, or somebody else's
  * status icon, is left out. Driven imperatively by `<People>`; never re-renders.
@@ -123,7 +123,7 @@ export function NameLabels({ ref }: { ref: Ref<NameLabelsHandle> }) {
           if (!visual.headAt(i, head)) continue
           const c = pool[list.length] ?? (pool[list.length] = { index: 0, rank: 0, d2: 0 })
           c.index = i
-          c.rank = p.selected ? 0 : p.status ? 1 : 2
+          c.rank = p.selected || p.followed ? 0 : p.status ? 1 : 2
           c.d2 = camera.position.distanceToSquared(head)
           list.push(c)
         }
