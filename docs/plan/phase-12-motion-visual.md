@@ -79,7 +79,7 @@ Checked, no change: elevator doors are already smoothstep-eased, and camera-cont
 - Crease angle 50 → 66°: six-sided limbs and pant legs read round; 90° edges (soles, cuffs, box shapes) stay crisp.
 
 ### T11 Fidgets (`gen_anims.py`, `motion.ts`, `CharacterVisual.tsx`)
-- Four one-shot clips: `fidget_stretch`, `fidget_watch`, `fidget_scratch` (standing), `fidget_sit_stretch`. Arm poses were placed by probing hand positions in Blender (wrist in front of the chest for the watch, hand at the temple for the scratch, hands overhead for the stretches).
+- Four one-shot clips: `fidget_stretch`, `fidget_watch`, `fidget_scratch` (standing), `fidget_sit_stretch` (P13: replaced by the realism passes' `sit_stretch`). Arm poses were placed by probing hand positions in Blender (wrist in front of the chest for the watch, hand at the temple for the scratch, hands overhead for the stretches).
 - A renderer-side scheduler, like the glances: a person who keeps `idle` / `elevator_wait` or `sit_idle` / `sit_type` for 15–40 s (seated 1.5× longer) does one, picked per person; a pose change cancels it, pause freezes it, reduced motion turns it off. Never while something shows in the hands; a laptop put down on the desk stays down during it.
 - Library 230 → 286 KB.
 

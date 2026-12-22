@@ -2,7 +2,7 @@
 
 > **`docs/plan/` is the only current plan.** The older docs (`PLAN.md`, `CONTRACT.md`, `EMPLOYEES.md`, `LAYOUT.md`, `MVP-NOTES.md`, `OPEN-QUESTIONS.md`) were audited (`00-audit.md`) and moved to `docs/archive/`. Where they disagree with this folder, this folder wins.
 
-Status: **built (P00–P11, 2026-11-28; P12 motion and visual polish, 2026-12-16)**. Every phase below is implemented; what was built differently from the plan, and what comes next, is in `after-this-phase.md`. To show it, follow `demo-script.md`.
+Status: **built (P00–P11, 2026-11-28; P12 motion and visual polish, 2026-12-16; P13 physical movement and work flow, 2026-12-22)**. Every phase below is implemented; what was built differently from the plan, and what comes next, is in `after-this-phase.md`. To show it, follow `demo-script.md`.
 
 ## 1. What we are building
 
@@ -179,6 +179,7 @@ Each phase ends with a runnable app and a demo. Full detail is in each `phase-NN
 | **P10** Boss controls | `stack/p10-boss-controls` | Boss edits departments (a new floor appears), roles, specialties, employees (hire/dismiss/archive), caps, approval rules | P09 |
 | **P11** Polish, performance & handover | `stack/p11a-cleanup-perf`, `stack/p11b-demo-polish` | Smooth on Mac Studio with 60+ people, complete phone fallback, a11y/i18n pass, legacy screens retired, demo script for dad, simulator-removal proof, `after-this-phase.md` updated | P10 |
 | **P12** Motion & visual polish | `claude/elegant-curie-gsdry2` | People ease in and out, lean, bank and look into turns with speed-matched steps and contact shadows; sky gradient, tone mapping, lit-window nights; one 2D motion language (page, list, sheet, dialog, control motion) that respects reduced motion. `phase-12-motion-visual.md` | P11 |
+| **P13** Physical movement & work flow | `polish/motion-unified` | People step around each other, desk chairs turn and roll, papers fall onto piles; a "Dòng việc" strip shows how much work is at each stage and in whose hands. `phase-13-physical-workflow.md` | P12 |
 
 ### Dependency graph
 
