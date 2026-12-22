@@ -38,6 +38,14 @@ Make bodies and things behave as if they take up space, and make it visible how 
 - **T13** Fix: at laptop widths the simulator panel covered the end of the view toolbar, "Chú giải" included. The toolbar now goes by the room it has: labels give way to icons with tooltips (`CameraModeBar.tsx`).
 - Papers still in the air keep falling when another one arrives.
 
+### T14 Review pass before merging
+- **Characters:** a clip change blends on every frame. Frames skipped by the update rate were taken for a paused office, so about half of all changes cut hard. A replaced body frees its bone texture.
+- **Chairs:** tucked in when their owner leaves the company; a reset while paused puts them under whoever is seated. They no longer cast into the baked shadow map, which kept their shadow where they had been.
+- **Names and piles:** the followed person keeps their name when somebody else is hovered. Piles do not fly about when the feed starts over.
+- **"Dòng việc":** "Chờ Sếp duyệt" uses the same rule as the Duyệt page (`bossIds`), so a review the boss stands in for counts there. Work waiting since an earlier day shows its date. Arrow keys scroll the list instead of changing floor, and closing the drawer returns the focus to the stage.
+- **Duyệt:** cards decided one after another keep their places, each fades on its own time, and a fading card cannot be decided again from the keyboard.
+- **Shell:** the office and admin pages show a placeholder while they download.
+
 ## 3. Design choices
 | # | Question | Options | Choice | Why |
 |---|---|---|---|---|
@@ -49,6 +57,7 @@ Make bodies and things behave as if they take up space, and make it visible how 
 | D6 (2026-12-22) | Walking out of a chair | plan a path around it · let the body push it | **Push it** | At every desk the way out starts on the seat itself; the chair is drawn only, so pushing it cannot affect the planner |
 | D7 (2026-12-22) | How far a chair may roll | free · bounded | **0.48 m back, 0.46 m aside** | Keeps the aisle and the next desk clear; no sideways room while it is tucked in |
 | D8 (2026-12-22) | Names that collide | shrink · move apart · leave one out | **Leave one out** | Moved names would no longer sit over their person; everybody is in the people list |
+| D9 (2026-12-22) | Shadows of moving chairs | re-bake whenever one moves · none | **None** | A re-bake draws the whole building again; people already do without for the same reason |
 
 ## 4. Measurements
 | What | Before | After |
