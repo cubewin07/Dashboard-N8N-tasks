@@ -156,7 +156,10 @@ describe('assemble (P07b-T05, T06, T07)', () => {
       expect(wSum).toBeCloseTo(1.0, 4)
     }
 
+    // The renderer hangs a bone texture on the skeleton; it goes with the body.
+    assembled.skeleton.computeBoneTexture()
     assembled.dispose()
+    expect(assembled.skeleton.boneTexture).toBeNull()
   })
 
   it('T05: fullbody hides top and bottom parts', async () => {

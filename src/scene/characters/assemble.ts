@@ -1424,6 +1424,8 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
       for (const extra of extraMeshes) {
         extra.geometry.dispose()
       }
+      // Frees the bone texture the renderer made for this skeleton.
+      clonedSkeleton.dispose()
     },
   }
 }
