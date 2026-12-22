@@ -10,6 +10,11 @@ export function formatTime(iso: string) {
   return formatInTimeZone(iso, TZ, 'HH:mm')
 }
 
+/** "16:00 10/11": for a time that is not today's. */
+export function formatTimeDay(iso: string) {
+  return formatInTimeZone(iso, TZ, 'HH:mm dd/MM')
+}
+
 export function formatDateTime(iso: string, lang: Lang = 'vi') {
   return new Intl.DateTimeFormat(locale(lang), { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
 }

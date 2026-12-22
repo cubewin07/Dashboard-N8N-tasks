@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { WORK_STAGES, workflow, type WorkItem, type WorkStage } from '@/domain/workflow'
 import { useI18n } from '@/i18n'
 import { toneClasses, workStageTone } from '@/lib/status'
-import { formatTime } from '@/lib/time'
+import { formatTime, formatTimeDay } from '@/lib/time'
 import { cn, fmt } from '@/lib/utils'
 import { useOfficeSelector } from '@/office/hooks'
 import { usePeopleUi } from '@/office/uiStore'
@@ -39,7 +39,7 @@ function WorkRow({
   const holder = nameOf(item.holderId)
   const waitingFor = nameOf(item.waitingForId)
   const since = fmt(stage === 'done' ? t.office.workflow.finishedAt : t.office.workflow.since, {
-    time: formatTime(item.since),
+    time: item.sinceEarlierDay ? formatTimeDay(item.since) : formatTime(item.since),
   })
   const body = (
     <>
@@ -78,10 +78,10 @@ function WorkRow({
       title={fmt(followHolder ? t.office.workflow.follow : t.office.workflow.open, { name: holder })}
       onClick={() => {
         const ui = usePeopleUi.getState()
+        // First: the drawer gives the focus back to whatever has it when it opens.
+        if (followHolder) onFollow()
         ui.select(holderId)
-        if (!followHolder) return
-        ui.follow(holderId)
-        onFollow()
+        if (followHolder) ui.follow(holderId)
       }}
       className={cn(
         box,
@@ -145,6 +145,11 @@ export function WorkflowStrip({ overScene = false, className }: WorkflowStripPro
     rootRef.current?.querySelector<HTMLElement>(`[data-work-stage="${stage}"]`)?.focus()
   }
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    // In the list the arrows scroll it; for the scene they mean "another floor".
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && (e.target as Element).closest('[data-work-list]')) {
+      e.stopPropagation()
+      return
+    }
     if (e.key !== 'Escape' || !open) return
     // Esc also means "back to the overview" for the scene.
     e.preventDefault()
@@ -245,7 +250,7 @@ export function WorkflowStrip({ overScene = false, className }: WorkflowStripPro
                     directory={directory}
                     followHolder={overScene}
                     // Out of the way: the scene now shows who it is.
-                    onFollow={() => setOpen(null)}
+                    onFollow={() => close(open)}
                   />
                 </li>
               ))}

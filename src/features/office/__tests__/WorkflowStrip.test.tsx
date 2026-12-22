@@ -112,6 +112,30 @@ describe('WorkflowStrip (P13-T04)', () => {
     expect(scene.container.querySelector('[data-work-list]')).toBeNull()
   })
 
+  it('leaves the focus on the stage, so the drawer can hand it back there', () => {
+    const { container } = renderStrip(true)
+    fireEvent.click(stage(container, 'working'))
+    const row = container.querySelector<HTMLElement>('[data-work-item]')!
+    row.focus()
+    let atSelect: Element | null = null
+    const stop = usePeopleUi.subscribe(() => (atSelect ??= document.activeElement))
+    fireEvent.click(row)
+    stop()
+    expect(atSelect).toBe(stage(container, 'working'))
+  })
+
+  it('arrow keys in the list do not reach the camera shortcuts', () => {
+    const onKey = vi.fn()
+    window.addEventListener('keydown', onKey)
+    const { container } = renderStrip(true)
+    fireEvent.click(stage(container, 'working'))
+    fireEvent.keyDown(container.querySelector('[data-work-item]')!, { key: 'ArrowDown' })
+    expect(onKey).not.toHaveBeenCalled()
+    fireEvent.keyDown(stage(container, 'working'), { key: 'ArrowDown' })
+    expect(onKey).toHaveBeenCalledTimes(1)
+    window.removeEventListener('keydown', onKey)
+  })
+
   it('Escape closes the list and puts the focus back on its stage', () => {
     const { container } = renderStrip(true)
     fireEvent.click(stage(container, 'working'))
