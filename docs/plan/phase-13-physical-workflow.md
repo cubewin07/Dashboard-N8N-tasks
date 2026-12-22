@@ -27,6 +27,14 @@ Make bodies and things behave as if they take up space, and make it visible how 
 - The office was blank after a first sign-in, until a reload (`src/app/gatedRoutes.tsx`). `/admin` had the same fault.
 - Tall and short people's steps now match the ground they cover.
 
+### T06–T10 Second pass, after filming people up close
+- **T06** Two people walking the same way too close together part, and one falls in behind the other. People stepping out of a lift slow down for whoever is in front (`avoidance.ts`, `closeGap`).
+- **T07** Fix: a glance added up frame after frame in clips that hold the neck still, so a seated person's head could turn all the way round. The neck now starts each frame from the pose the clip left (`CharacterVisual.tsx`, `neckPose`).
+- **T08** Names never print over each other: the more important one stays (selected, then working, then nearest). The followed person's name sits above their status icon instead of on it (`labelDeclutter.ts`).
+- **T09** Chairs give way to legs: whoever leaves a desk pushes the chair back and aside instead of walking through it. It stays where it was left until its owner sits down again (`chairMotion.ts`, `bodyNear`).
+- **T10** A dot runs along "Dòng việc" when a task changes stage (`useStageMoves.ts`). Decoration only: none under reduced motion, and none when more than four move at once (a jump in time).
+- Papers still in the air keep falling when another one arrives.
+
 ## 3. Design choices
 | # | Question | Options | Choice | Why |
 |---|---|---|---|---|
@@ -35,27 +43,32 @@ Make bodies and things behave as if they take up space, and make it visible how 
 | D3 (2026-12-22) | Chairs | static · instanced and live | **Instanced** | A handful of extra draw calls; matrices are written only while a chair moves |
 | D4 (2026-12-22) | Work-flow view | a new page · a strip on the office | **Strip on the office** | The question is "where is the work right now", asked while looking at the building |
 | D5 (2026-12-22) | Picking a task | open the task · go to its holder | **Holder** | Tasks have no page of their own; the drawer shows the person, their task and its journey |
+| D6 (2026-12-22) | Walking out of a chair | plan a path around it · let the body push it | **Push it** | At every desk the way out starts on the seat itself; the chair is drawn only, so pushing it cannot affect the planner |
+| D7 (2026-12-22) | How far a chair may roll | free · bounded | **0.48 m back, 0.46 m aside** | Keeps the aisle and the next desk clear; no sideways room while it is tucked in |
+| D8 (2026-12-22) | Names that collide | shrink · move apart · leave one out | **Leave one out** | Moved names would no longer sit over their person; everybody is in the people list |
 
 ## 4. Measurements
 | What | Before | After |
 |---|---|---|
-| Pass-throughs a simulated day (golden day, 30×, seeds 1/2/3; body centres under 0.36 m) | 368 / 381 / 375 | 65 / 76 / 67 |
-| … walker with a standing person, seconds | 29.8 / 39.1 / 32.8 | 1.2 / 3.2 / 2.2 |
-| … walker with a seated person, seconds | 44.8 / 42.7 / 46.1 | 2.4 / 1.7 / 1.7 |
-| … two walkers, seconds | 21.0 / 25.1 / 21.3 | 15.8 / 13.7 / 14.7 |
+| Pass-throughs a simulated day (golden day, 30×, seeds 1/2/3; body centres under 0.36 m) | 368 / 381 / 375 | 48 / 60 / 61 |
+| … walker with a standing person, seconds | 29.8 / 39.1 / 32.8 | 0.5 / 2.1 / 2.7 |
+| … walker with a seated person, seconds | 44.8 / 42.7 / 46.1 | 1.0 / 1.1 / 0.8 |
+| … two walkers, seconds | 21.0 / 25.1 / 21.3 | 9.0 / 10.1 / 11.7 |
 | Papers delivered (30×) | 575 | 575 |
 | Frames a second overview / floor / follow (80 people, `crowded`, real GPU on the dev Mac) | – | 60 / 60 / 60 |
-| Draw calls, same views (budget 600 overview, 350 floor) | – | 259 / 163 / 110 |
-| Director tick average, ms, same views (budget 2) | – | 0.21 / 0.30 / 0.37 |
+| Draw calls, same views (budget 600 overview, 350 floor) | – | 270 / 147 / 83 |
+| Director tick average, ms, same views (budget 2) | – | 0.20 / 0.32 / 0.41 |
 
 What is left is mostly walkers crossing at corners and lift doors.
 
 ## 5. Test checklist for the human
 1. Department floor at 30×: people meeting in an aisle pass each other instead of walking through; nobody stands still in a lift doorway.
-2. Watch somebody get up from a desk: the chair rolls back and settles. When they return it is pulled in.
+2. Watch somebody get up from a desk: the chair rolls back, swings out of the way and stays there; nobody walks through their own chair. When they return it is pulled in.
 3. Watch a reviewer's desk while a courier arrives: the paper falls onto the pile.
 4. Pause: chairs, papers and people freeze. "Giảm chuyển động" on: chairs stay put when someone gets up, papers appear in place.
 5. "Dòng việc": the numbers move with the day. Open a stage, pick a task: the camera follows whoever has it and the drawer opens. Esc closes the list.
 6. "Chờ Sếp duyệt" lists the same work as the Duyệt page (which also shows questions).
 7. On a phone: the strip is three columns, nothing scrolls sideways.
 8. Sign out, sign in: the office appears without a reload.
+9. Zoom in on a row of desks for a minute: heads glance left and right and never turn all the way round; names do not cover each other.
+10. Watch "Dòng việc" at 30×: a small dot runs from the stage a task leaves to the one it reaches.
