@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { Text } from '@react-three/drei'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { pileFor, pileTopPriority } from '@/domain/selectors'
 import { useOfficeSelector } from '@/office/hooks'
@@ -11,11 +11,13 @@ import type { BuildingLayout } from '@/scene/layout'
 import { getSharedMaterials } from './assets/materials'
 import { getModelParts } from './assets/modelStore'
 import { useArtLayout } from './assets/useArtLayout'
+import { lifeTime } from './lifeClock'
 import { LIFE, useModelReady } from './liveParts'
 import { bandOf } from './lod'
 import { getSwatchColor, SCENE_PALETTE } from './palette'
 import { peopleRuntime } from './peopleRuntime'
-import { pileAnchors, pileInstances, pileOwnerIds, sheetJitter } from './pileModel'
+import { dropDelay, dropDuration, sheetOffset, type SheetOffset } from './pileDrop'
+import { JITTER_XZ, pileAnchors, pileInstances, pileOwnerIds, sheetJitter } from './pileModel'
 import { activeFloorIndexOf, DESK_TOP, isCutAway, placeInSlot } from './place'
 
 const FONT_URL = `${import.meta.env.BASE_URL}assets/fonts/BeVietnamPro-SemiBold.ttf`
@@ -27,8 +29,28 @@ type TroikaText = THREE.Mesh & { text: string; sync: () => void }
 const tmp = new THREE.Object3D()
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0)
 
+const offset: SheetOffset = { dx: 0, dy: 0, dz: 0, yaw: 0, roll: 0 }
+
+/** The sheets still on their way down to one pile: `from`..`to` − 1, let go at `at`. */
+interface Drop {
+  from: number
+  to: number
+  at: number
+}
+
+/** What one pile last looked like, so matrices change only when a pile does. */
+interface PileMemory {
+  key: string
+  /** Sheets on the pile; -1 before the first look and while the floor is cut away. */
+  sheets: number
+  drop: Drop | null
+}
+
+const freshPile = (): PileMemory => ({ key: '', sheets: -1, drop: null })
+
 export interface DocPilesProps {
   layout: BuildingLayout
+  reducedMotion?: boolean
 }
 
 /**
@@ -36,9 +58,11 @@ export interface DocPilesProps {
  * and owner pile, the top sheet tinted by the pile's highest effective
  * priority, plus a pooled count label per pile at mid/near LOD. Height
  * follows `pileVisualCount` so a paper joins the pile when its courier
- * arrives, not at event time.
+ * arrives, not at event time; then it falls the last hand's breadth
+ * (P13-T03, `pileDrop.ts`).
  */
-export function DocPiles({ layout: baseLayout }: DocPilesProps) {
+export function DocPiles({ layout: baseLayout, reducedMotion = false }: DocPilesProps) {
+  const invalidate = useThree((s) => s.invalidate)
   // Piles sit on the desk models' `pile` anchors once the manifest is in.
   const layout = useArtLayout(baseLayout)
   const config = useOfficeSelector((s) => s?.config ?? null)
@@ -54,8 +78,7 @@ export function DocPiles({ layout: baseLayout }: DocPilesProps) {
   const capacity = Math.max(1, anchors.length * maxSheets)
   const meshRef = useRef<THREE.InstancedMesh>(null)
   const labelRefs = useRef<Array<TroikaText | null>>([])
-  // Per pile: what was last written, so matrices change only when a pile does.
-  const lastRef = useRef<string[]>([])
+  const memoryRef = useRef<PileMemory[]>([])
 
   const paperReady = useModelReady(LIFE?.paper)
   // One sheet: the paper model squashed to sheet size and thickness, centred
@@ -94,10 +117,10 @@ export function DocPiles({ layout: baseLayout }: DocPilesProps) {
     }
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-    lastRef.current = anchors.map(() => '')
+    memoryRef.current = anchors.map(freshPile)
   }, [anchors, capacity, paperSwatch, geometry])
 
-  useFrame(({ camera }) => {
+  useFrame(({ camera, clock }, delta) => {
     const mesh = meshRef.current
     const state = useOffice.getState().state
     if (!mesh || !state) return
@@ -106,6 +129,8 @@ export function DocPiles({ layout: baseLayout }: DocPilesProps) {
     const paper = getSwatchColor(paperSwatch)
     let matricesDirty = false
     let coloursDirty = false
+    const now = lifeTime(clock.elapsedTime, delta)
+    const falls = !reducedMotion && peopleRuntime.moveFactor > 0
 
     for (let p = 0; p < anchors.length; p += 1) {
       const anchor = anchors[p]!
@@ -118,8 +143,15 @@ export function DocPiles({ layout: baseLayout }: DocPilesProps) {
       const top = sheets > 0 ? pileTopPriority(state, anchor.employeeId) : null
       const key = `${hidden ? 0 : sheets}|${top ?? ''}`
 
-      if (lastRef.current[p] !== key) {
-        lastRef.current[p] = key
+      const memory = (memoryRef.current[p] ??= freshPile())
+      if (memory.key !== key) {
+        memory.key = key
+        const before = memory.sheets
+        memory.sheets = hidden ? -1 : sheets
+        // Only papers that arrive while somebody looks on fall; the rest just lie there.
+        if (hidden || !falls || before < 0) memory.drop = null
+        else if (sheets > before) memory.drop = { from: before, to: sheets, at: now }
+        else if (memory.drop && memory.drop.to > sheets) memory.drop = null
         const jitter = jitters[p]!
         const base = p * maxSheets
         for (let i = 0; i < maxSheets; i += 1) {
@@ -143,6 +175,34 @@ export function DocPiles({ layout: baseLayout }: DocPilesProps) {
         }
         matricesDirty = true
         coloursDirty = true
+      }
+
+      const drop = memory.drop
+      if (drop) {
+        const count = drop.to - drop.from
+        const age = now - drop.at
+        for (let i = drop.from; i < drop.to; i += 1) {
+          const j = jitters[p]![i]!
+          const at = sheetOffset(age - dropDelay(i - drop.from, count), j.dx / JITTER_XZ, offset)
+          if (!at) {
+            mesh.setMatrixAt(p * maxSheets + i, ZERO)
+            continue
+          }
+          placeInSlot(
+            tmp,
+            floor,
+            anchor,
+            [j.dx + at.dx, DESK_TOP + sheetHeight * (i + 0.5) + at.dy, j.dz + at.dz],
+            j.rotY + at.yaw,
+          )
+          tmp.rotation.z = at.roll
+          tmp.scale.set(1, 1, 1)
+          tmp.updateMatrix()
+          mesh.setMatrixAt(p * maxSheets + i, tmp.matrix)
+        }
+        if (age >= dropDuration(count)) memory.drop = null
+        else invalidate()
+        matricesDirty = true
       }
 
       const text = labelRefs.current[p]
