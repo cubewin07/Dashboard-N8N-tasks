@@ -96,11 +96,19 @@ export const TUNING = {
     chatReachMetres: 3,
   },
 
+  /** Keeping out of each other's way (`avoidance.ts`). */
   separation: {
+    /** Two bodies pass comfortably at this distance (m). */
     radius: 0.55,
-    maxOffset: 0.28,
-    gain: 2.4,
-    decay: 3,
+    /** Seconds ahead a walker predicts, and how far away it looks (m). */
+    lookAhead: 1.1,
+    reach: 2.6,
+    /** Furthest a walker leaves the planned line (m), and how fast it drifts there (m/s). */
+    maxOffset: 0.42,
+    driftSpeed: 0.75,
+    /** Closing in on somebody slower: from this gap (m) down to this share of the pace. */
+    followGap: 0.95,
+    followPace: 0.45,
   },
 
   elevator: {

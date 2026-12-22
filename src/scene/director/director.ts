@@ -15,6 +15,7 @@ import {
 } from '@/scene/nav/routeGraph'
 import { stairsTime } from '@/scene/nav/stairs'
 import type { NavGrid, Vec2 } from '@/scene/nav/types'
+import { avoid, rightOf, type Mover } from './avoidance'
 import { heldItemFor } from './held'
 import type { EmoteKey, IdleBehaviours } from '@/domain/visual'
 import {
@@ -148,6 +149,8 @@ interface Agent {
   speed: number
   /** This person's own walking pace (× the cruise speed): nobody walks in lockstep. */
   gait: number
+  /** Pace factor behind somebody slower (`avoidance.ts`), set after each tick. */
+  yield: number
   /** How to take a verdict on their work, once they are at the desk to show it. */
   reaction: { pose: PoseKey; left: number; expiresAt: number } | null
 }
@@ -177,6 +180,11 @@ interface Waiting {
 export function gaitOf(id: string): number {
   const spread = TUNING.gaitSpread
   return 1 - spread + ((hashString(`gait:${id}`) % 1000) / 999) * 2 * spread
+}
+
+/** Walking on a floor right now (not riding, not hidden). */
+function isAfoot(agent: Agent): boolean {
+  return agent.sim.speed01 > 0 && agent.sim.visible && agent.sim.inCar < 0
 }
 
 /** Unit vector from the stairs landing into the stairwell (or along `fallback` heading). */
@@ -239,6 +247,10 @@ export class Director {
   private readonly agents = new Map<EmployeeId, Agent>()
   private order: Agent[] = []
   private sims: PersonSim[] = []
+  /** Scratch for `separate`, reused every tick. */
+  private readonly movers: Mover[] = []
+  private readonly near: Mover[] = []
+  private readonly self: Mover = { x: 0, z: 0, vx: 0, vz: 0, hx: 0, hz: 1 }
 
   private state: OfficeState | null = null
   private lastSeq = -1
@@ -575,6 +587,7 @@ export class Director {
       memory: { ...emptyMemory(), errands: [] },
       rng,
       gait: gaitOf(id),
+      yield: 1,
       bx: desk.seat.x,
       bz: desk.seat.z,
       offX: 0,
@@ -1201,19 +1214,24 @@ export class Director {
     this.ledger.releaseAll(agent.id, keep)
 
     const leisure = isLeisureIntent(intent)
+    // A pause before getting up is for people who have settled. Somebody on their
+    // feet walks straight on: a lift doorway is no place to stop and think.
+    const settled = agent.station !== null
+    const startJitter = leisure ? agent.rng() * TUNING.idle.startJitterSeconds : 0
     const ctx: PlanContext = {
       layout: this.layout,
       grid: (floorIndex) => this.gridOf(floorIndex),
       ledger: this.ledger,
       deskOf: (id) => this.agents.get(id)?.desk ?? deskStationOf(this.layout, id),
       waitingPlace: (id) => this.waitingPlace(id),
-      jitterSeconds: leisure ? agent.rng() * TUNING.idle.startJitterSeconds : 0,
+      jitterSeconds: settled ? startJitter : 0,
     }
     // Called back from a break: it takes a moment to notice and get up.
     ctx.noticeSeconds =
       isLeisureIntent(agent.intent) && (intent.kind === 'GoToDesk' || intent.kind === 'ReturnToDesk')
         ? agent.rng() * TUNING.social.maxNoticeSeconds
         : 0
+    if (!settled) ctx.noticeSeconds = 0
     agent.chatLeft = intent.kind === 'HelpAt' ? TUNING.social.minChatSeconds : 0
     agent.intent = intent
     agent.intentKey = key
@@ -1695,7 +1713,7 @@ export class Director {
    * the destination and into sharp turns.
    */
   private pace(agent: Agent, path: readonly Vec2[], dt: number): number {
-    const cruise = TUNING.walkSpeed * agent.fast * agent.gait
+    const cruise = TUNING.walkSpeed * agent.fast * agent.gait * agent.yield
     const accel = TUNING.walkAccel * agent.fast
     let target = cruise
     const next = path[agent.pathIndex]
@@ -1875,59 +1893,91 @@ export class Director {
     }
   }
 
-  // ───────────────────────────── light separation ─────────────────────────────
+  // ───────────────────────────── keeping out of each other's way ─────────────────────────────
 
   /**
-   * Walkers lean away from anyone standing or walking within reach. The lean
-   * is a small visual offset on top of the path position, so it cannot jam a
-   * corridor or push anyone into furniture.
+   * Walkers step around each other and around people standing or sitting by the
+   * path. Only the drawn position moves aside: the path, arrival points and
+   * timing stay the planner's. Never into furniture.
    */
   private separate(dt: number): void {
-    const { radius, maxOffset, gain, decay } = TUNING.separation
+    const { driftSpeed } = TUNING.separation
     const order = this.order
+    const movers = this.movers
+    while (movers.length < order.length) movers.push({ x: 0, z: 0, vx: 0, vz: 0, hx: 0, hz: 1 })
     for (let i = 0; i < order.length; i += 1) {
-      const a = order[i]!
-      const sim = a.sim
-      let pushX = 0
-      let pushZ = 0
-      const walking = sim.speed01 > 0 && sim.visible && sim.inCar < 0
-      if (walking) {
+      const agent = order[i]!
+      const { sim } = agent
+      const m = movers[i]!
+      const speed = isAfoot(agent) ? sim.speed01 * TUNING.walkSpeed * agent.fast : 0
+      m.x = agent.bx + agent.offX
+      m.z = agent.bz + agent.offZ
+      m.hx = Math.sin(sim.heading)
+      m.hz = Math.cos(sim.heading)
+      m.vx = m.hx * speed
+      m.vz = m.hz * speed
+    }
+    for (let i = 0; i < order.length; i += 1) {
+      const agent = order[i]!
+      const { sim } = agent
+      let wantX = 0
+      let wantZ = 0
+      agent.yield = 1
+      if (isAfoot(agent)) {
+        const near = this.near
+        let count = 0
         for (let j = 0; j < order.length; j += 1) {
           if (j === i) continue
-          const b = order[j]!
-          if (b.sim.floorIndex !== sim.floorIndex || !b.sim.visible) continue
-          if (b.station !== null || b.sim.inCar >= 0) continue
-          const dx = a.bx - b.bx
-          const dz = a.bz - b.bz
-          const d = Math.hypot(dx, dz)
-          if (d >= radius) continue
-          const w = (radius - d) / radius
-          if (d > 1e-3) {
-            pushX += (dx / d) * w
-            pushZ += (dz / d) * w
+          const other = order[j]!.sim
+          if (other.floorIndex !== sim.floorIndex || !other.visible || other.inCar >= 0) continue
+          near[count] = movers[j]!
+          count += 1
+        }
+        const me = movers[i]!
+        // Judge from the planned line, or a finished side-step would talk itself out of it.
+        this.self.x = agent.bx
+        this.self.z = agent.bz
+        this.self.vx = me.vx
+        this.self.vz = me.vz
+        this.self.hx = me.hx
+        this.self.hz = me.hz
+        const { side, pace } = avoid(this.self, near, count)
+        agent.yield = pace
+        if (side !== 0) {
+          const right = rightOf(me.hx, me.hz)
+          const grid = this.gridOf(sim.floorIndex)
+          // As far as the furniture allows: all of it, then half, then not at all.
+          for (const share of [1, 0.5]) {
+            const x = right.x * side * share
+            const z = right.z * side * share
+            const [col, row] = grid.toCell({ x: agent.bx + x, z: agent.bz + z })
+            if (grid.isBlocked(col, row)) continue
+            wantX = x
+            wantZ = z
+            break
           }
-          // Side-step to the right so two people meeting head-on pass each other.
-          pushX += Math.cos(sim.heading) * w * 0.8
-          pushZ += -Math.sin(sim.heading) * w * 0.8
         }
       }
-      const len = Math.hypot(pushX, pushZ)
-      const scale = len > 1e-6 ? Math.min(maxOffset, len * gain * maxOffset) / len : 0
-      const k = Math.min(1, decay * dt)
-      let offX = a.offX + (pushX * scale - a.offX) * k
-      let offZ = a.offZ + (pushZ * scale - a.offZ) * k
-      if (offX !== 0 || offZ !== 0) {
+      const dx = wantX - agent.offX
+      const dz = wantZ - agent.offZ
+      const dist = Math.hypot(dx, dz)
+      const step = Math.min(dist, driftSpeed * agent.fast * dt)
+      let offX = dist > 1e-6 ? agent.offX + (dx / dist) * step : wantX
+      let offZ = dist > 1e-6 ? agent.offZ + (dz / dist) * step : wantZ
+      if (isAfoot(agent) && (offX !== 0 || offZ !== 0)) {
+        // The path may have turned past a desk since: shorten the step until it fits.
         const grid = this.gridOf(sim.floorIndex)
-        const [col, row] = grid.toCell({ x: a.bx + offX, z: a.bz + offZ })
-        if (walking && grid.isBlocked(col, row)) {
-          offX = a.offX * (1 - k)
-          offZ = a.offZ * (1 - k)
+        for (let tries = 0; tries < 4; tries += 1) {
+          const [col, row] = grid.toCell({ x: agent.bx + offX, z: agent.bz + offZ })
+          if (!grid.isBlocked(col, row)) break
+          offX = tries === 3 ? 0 : offX * 0.5
+          offZ = tries === 3 ? 0 : offZ * 0.5
         }
       }
-      a.offX = Math.abs(offX) < 1e-4 ? 0 : offX
-      a.offZ = Math.abs(offZ) < 1e-4 ? 0 : offZ
-      sim.x = a.bx + a.offX
-      sim.z = a.bz + a.offZ
+      agent.offX = offX
+      agent.offZ = offZ
+      sim.x = agent.bx + offX
+      sim.z = agent.bz + offZ
     }
   }
 }
