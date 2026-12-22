@@ -7,16 +7,18 @@ import { useOfficeSelector } from '@/office/hooks'
 import { useOffice } from '@/office/store'
 import { visualLanguage } from '@/office/visualConfig'
 import { useViewStore } from '@/scene/camera/viewStore'
+import { deskStationOf } from '@/scene/director/stations'
 import type { BuildingLayout } from '@/scene/layout'
 import { getSharedMaterials } from './assets/materials'
 import { getModelParts } from './assets/modelStore'
 import { useArtLayout } from './assets/useArtLayout'
+import { toWorldX, toWorldZ } from './coords'
 import { lifeTime } from './lifeClock'
 import { LIFE, useModelReady } from './liveParts'
 import { bandOf } from './lod'
 import { getSwatchColor, SCENE_PALETTE } from './palette'
 import { peopleRuntime } from './peopleRuntime'
-import { FALL_SECONDS, letGo, sheetOffset, type SheetOffset } from './pileDrop'
+import { FALL_SECONDS, letGo, sheetOffset, takenSheet, type SheetOffset, type TakenSheet } from './pileDrop'
 import { JITTER_XZ, pileAnchors, pileInstances, pileOwnerIds, sheetJitter } from './pileModel'
 import { activeFloorIndexOf, DESK_TOP, isCutAway, placeInSlot } from './place'
 
@@ -29,6 +31,7 @@ type TroikaText = THREE.Mesh & { text: string; sync: () => void }
 const tmp = new THREE.Object3D()
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0)
 
+const taken: TakenSheet = { dy: 0, toOwner: 0, scale: 1 }
 const offset: SheetOffset = { dx: 0, dy: 0, dz: 0, yaw: 0, roll: 0 }
 
 /** What one pile last looked like, so matrices change only when a pile does. */
@@ -39,9 +42,11 @@ interface PileMemory {
   /** When each sheet was let go (`letGo`). */
   times: number[]
   falling: boolean
+  /** Sheets `sheets`..`to` − 1 are being picked up since `at`. */
+  take: { to: number; at: number } | null
 }
 
-const freshPile = (): PileMemory => ({ key: '', sheets: -1, times: [], falling: false })
+const freshPile = (): PileMemory => ({ key: '', sheets: -1, times: [], falling: false, take: null })
 
 export interface DocPilesProps {
   layout: BuildingLayout
@@ -69,6 +74,16 @@ export function DocPiles({ layout: baseLayout, reducedMotion = false }: DocPiles
   const jitters = useMemo(
     () => anchors.map((a) => sheetJitter(a.employeeId, maxSheets)),
     [anchors, maxSheets],
+  )
+  /** Where each pile's owner sits (world), the way a paper goes when it is taken. */
+  const owners = useMemo(
+    () =>
+      anchors.map((a) => {
+        const seat = deskStationOf(layout, a.employeeId)?.seat
+        const size = layout.floors[a.floorIndex]?.size
+        return seat && size ? { x: toWorldX(seat.x, size.w), z: toWorldZ(seat.z, size.d) } : null
+      }),
+    [anchors, layout],
   )
   const capacity = Math.max(1, anchors.length * maxSheets)
   const meshRef = useRef<THREE.InstancedMesh>(null)
@@ -147,9 +162,13 @@ export function DocPiles({ layout: baseLayout, reducedMotion = false }: DocPiles
         if (hidden || !falls || before < 0) {
           memory.times = new Array<number>(hidden ? 0 : sheets).fill(-Infinity)
           memory.falling = false
+          memory.take = null
         } else {
           letGo(memory.times, sheets, now)
           memory.falling ||= sheets > before
+          // Papers that arrive use the same places on the pile.
+          if (sheets < before) memory.take = { to: before, at: now }
+          else if (sheets > before) memory.take = null
         }
         const jitter = jitters[p]!
         const base = p * maxSheets
@@ -203,6 +222,29 @@ export function DocPiles({ layout: baseLayout, reducedMotion = false }: DocPiles
           mesh.setMatrixAt(p * maxSheets + i, tmp.matrix)
         }
         if (memory.falling) invalidate()
+        matricesDirty = true
+      }
+
+      if (memory.take) {
+        const lifted = takenSheet(now - memory.take.at, taken)
+        const owner = owners[p]
+        for (let i = memory.sheets; i < memory.take.to; i += 1) {
+          if (!lifted) {
+            mesh.setMatrixAt(p * maxSheets + i, ZERO)
+            continue
+          }
+          const j = jitters[p]![i]!
+          placeInSlot(tmp, floor, anchor, [j.dx, DESK_TOP + sheetHeight * (i + 0.5) + lifted.dy, j.dz], j.rotY)
+          if (owner) {
+            tmp.position.x += (owner.x - tmp.position.x) * lifted.toOwner
+            tmp.position.z += (owner.z - tmp.position.z) * lifted.toOwner
+          }
+          tmp.scale.setScalar(lifted.scale)
+          tmp.updateMatrix()
+          mesh.setMatrixAt(p * maxSheets + i, tmp.matrix)
+        }
+        if (lifted) invalidate()
+        else memory.take = null
         matricesDirty = true
       }
 

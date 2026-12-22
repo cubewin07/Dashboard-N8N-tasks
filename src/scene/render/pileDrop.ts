@@ -52,6 +52,33 @@ export function letGo(times: number[], sheets: number, now: number): void {
   for (let i = 0; i < count; i += 1) times.push(start + dropDelay(i, count))
 }
 
+/** A paper taken off the pile: up and towards the owner, gone once it is in their hands. */
+export const TAKE = {
+  seconds: 0.36,
+  /** Lifted this high (m), and this share of the way to the owner. */
+  lift: 0.17,
+  reach: 0.5,
+} as const
+
+export interface TakenSheet {
+  dy: number
+  /** Share of the way from the pile to the owner. */
+  toOwner: number
+  scale: number
+}
+
+/** The taken sheet `age` seconds after it left the pile; null once it is gone. */
+export function takenSheet(age: number, out: TakenSheet): TakenSheet | null {
+  if (age >= TAKE.seconds) return null
+  const k = Math.max(0, age / TAKE.seconds)
+  const ease = k * k * (3 - 2 * k)
+  // Off the pile first, then across.
+  out.dy = TAKE.lift * Math.sin((Math.PI / 2) * Math.min(1, k * 1.5))
+  out.toOwner = TAKE.reach * ease
+  out.scale = 1 - k ** 4
+  return out
+}
+
 /** When the last of `count` sheets has landed (s after the first was let go). */
 export function dropDuration(count: number): number {
   return dropDelay(count - 1, count) + FALL_SECONDS
