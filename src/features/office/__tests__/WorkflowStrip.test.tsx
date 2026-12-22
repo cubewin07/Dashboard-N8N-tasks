@@ -1,11 +1,12 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeSampleTask, makeState } from '@/domain/__fixtures__/builders'
 import type { TaskId } from '@/domain/primitives'
 import type { OfficeState } from '@/domain/work'
 import { I18nProvider } from '@/i18n'
 import { useConfigStore } from '@/office/configStore'
+import { useOfficePrefs } from '@/office/prefs'
 import { useOffice } from '@/office/store'
 import { usePeopleUi } from '@/office/uiStore'
 import { WorkflowStrip } from '../WorkflowStrip'
@@ -46,6 +47,45 @@ describe('WorkflowStrip (P13-T04)', () => {
     expect(stage(container, 'boss').textContent).toBe('Chờ Sếp duyệt0')
     act(() => useOffice.setState({ state: withTasks(3) }))
     expect(stage(container, 'working').textContent).toBe('Đang làm3')
+  })
+
+  describe('work moving along (P13-T10)', () => {
+    const moved = (n: number): OfficeState => {
+      const state = withTasks(10)
+      for (let i = 0; i < n; i += 1) {
+        const id = `task_${i}` as TaskId
+        state.tasks[id] = { ...state.tasks[id]!, status: 'blocked' }
+      }
+      return state
+    }
+    const dots = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('[data-work-move]')].map((d) => d.dataset.workMove)
+
+    beforeEach(() => {
+      useOfficePrefs.setState({ reducedMotionChoice: false })
+      Element.prototype.animate = vi.fn(
+        () => ({ finished: new Promise(() => undefined), cancel: vi.fn() }) as unknown as Animation,
+      )
+    })
+    afterEach(() => {
+      useOfficePrefs.setState({ reducedMotionChoice: null })
+      delete (Element.prototype as Partial<Element>).animate
+    })
+
+    it('sends one dot per task from the stage it left to the one it reached', () => {
+      const { container } = renderStrip()
+      expect(dots(container)).toEqual([])
+      act(() => useOffice.setState({ state: moved(2) }))
+      expect(dots(container)).toEqual(['working-stuck', 'working-stuck'])
+    })
+
+    it('draws nothing for a jump in time or under reduced motion', () => {
+      const { container } = renderStrip()
+      act(() => useOffice.setState({ state: moved(9) }))
+      expect(dots(container)).toEqual([])
+      useOfficePrefs.setState({ reducedMotionChoice: true })
+      act(() => useOffice.setState({ state: moved(8) }))
+      expect(dots(container)).toEqual([])
+    })
   })
 
   it('opens a stage, caps the list and says how many more', () => {

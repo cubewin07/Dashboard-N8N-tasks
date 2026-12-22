@@ -145,6 +145,30 @@ export function workflow(state: OfficeState): Workflow {
   return result
 }
 
+export interface StageMove {
+  from: WorkStage
+  to: WorkStage
+}
+
+/**
+ * Tasks that changed stage since `before` (updated in place to `flow`). A task never
+ * seen before, or gone, has not moved.
+ */
+export function stageMoves(before: Map<TaskId, WorkStage>, flow: Workflow): StageMove[] {
+  const moves: StageMove[] = []
+  const seen = new Set<TaskId>()
+  for (const stage of WORK_STAGES) {
+    for (const { taskId } of flow[stage]) {
+      seen.add(taskId)
+      const from = before.get(taskId)
+      if (from && from !== stage) moves.push({ from, to: stage })
+      before.set(taskId, stage)
+    }
+  }
+  for (const id of before.keys()) if (!seen.has(id)) before.delete(id)
+  return moves
+}
+
 /** The task somebody works on right now, with its journey; null when they have none. */
 export function journeyForPerson(
   state: OfficeState,

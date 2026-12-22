@@ -11,6 +11,7 @@ import { usePeopleUi } from '@/office/uiStore'
 import { findPerson, type PeopleListGroup } from './peopleListModel'
 import { TaskJourney } from './TaskJourney'
 import { usePeopleDirectory } from './usePeopleDirectory'
+import { useStageMoves } from './useStageMoves'
 
 /** Rows listed per stage; the rest is a number. */
 const MAX_ROWS = 8
@@ -108,6 +109,7 @@ export function WorkflowStrip({ overScene = false, className }: WorkflowStripPro
   const [open, setOpen] = useState<WorkStage | null>(null)
   const panelId = useId()
   const rootRef = useRef<HTMLElement>(null)
+  useStageMoves(rootRef)
 
   // One string each, so a feed batch that changes nothing here renders nothing.
   const countsKey = useOfficeSelector((s) => {
@@ -176,7 +178,11 @@ export function WorkflowStrip({ overScene = false, className }: WorkflowStripPro
                   isOpen && 'bg-surface-muted',
                 )}
               >
-                <span aria-hidden className={cn('size-2 shrink-0 rounded-full', count > 0 ? tone.dot : 'bg-border')} />
+                <span
+                  aria-hidden
+                  data-stage-dot
+                  className={cn('size-2 shrink-0 rounded-full', count > 0 ? tone.dot : 'bg-border')}
+                />
                 <span className="min-w-0 flex-1 text-xs font-medium leading-tight text-muted-foreground">
                   {t.office.workflow.stages[stage]}
                 </span>

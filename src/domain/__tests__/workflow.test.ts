@@ -6,7 +6,7 @@ import type { EmployeeId, QuestionId, ReviewId, TaskId } from '../primitives'
 import { apply, initialState } from '../reducer'
 import { bossQueue } from '../selectors'
 import type { OfficeState, Question, ReviewItem, Task } from '../work'
-import { journeyForPerson, journeyOf, WORK_STAGES, workflow } from '../workflow'
+import { journeyForPerson, journeyOf, stageMoves, WORK_STAGES, workflow, type WorkStage } from '../workflow'
 
 const NOW = '2026-11-11T09:00:00Z'
 
@@ -142,5 +142,15 @@ describe('workflow (P13-T04)', () => {
       for (const stage of WORK_STAGES) for (const item of flow[stage]) expect(item.at).toBeGreaterThanOrEqual(0)
     })
     expect(seenBoss).toBeGreaterThan(0)
+  })
+
+  it('reports which tasks moved on, not the ones that appeared or left', () => {
+    const seen = new Map<TaskId, WorkStage>()
+    const started = { status: 'in_progress' } as const
+    expect(stageMoves(seen, workflow(stateOf([task('a', { status: 'queued' }), task('b', started)])))).toEqual([])
+    const next = workflow(stateOf([task('a', started), task('c', { status: 'queued' })]))
+    expect(stageMoves(seen, next)).toEqual([{ from: 'queued', to: 'working' }])
+    expect([...seen.keys()].sort()).toEqual(['task_a', 'task_c'])
+    expect(stageMoves(seen, next)).toEqual([])
   })
 })
