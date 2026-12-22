@@ -55,6 +55,8 @@ let defaultLoader: GLTFLoader | null = null
 const tmpInvParent = new THREE.Matrix4()
 const tmpLocalMat = new THREE.Matrix4()
 const tmpEuler = new THREE.Euler()
+const tmpOffHand = new THREE.Vector3()
+const tmpGrip = new THREE.Vector3()
 const tmpQuat = new THREE.Quaternion()
 
 const DEG = Math.PI / 180
@@ -63,7 +65,24 @@ const DEG = Math.PI / 180
 export interface HeldPropOrient {
   pitch: number
   yaw: number
+  /** How it is held while both hands are together (`TWO_HANDS`). */
+  both?: TwoHandGrip
 }
+
+/** Held between the hands: its rotation, and the prop's origin from their midpoint, in its own frame (m). */
+export interface TwoHandGrip {
+  pitch: number
+  yaw: number
+  offset: readonly [number, number, number]
+}
+
+/**
+ * Hands closer than `near` hold a thing between them, further apart than `far` the right
+ * hand holds it alone (m, for a body of scale 1). Measured: 0.18 in `carry_walk`, 0 in
+ * `listen`, 0.32 in `idle`. The hands' own distance decides, so a crossfade between two
+ * clips also blends the grip.
+ */
+const TWO_HANDS = { near: 0.22, far: 0.3 } as const
 
 /**
  * How each prop is held, in the body frame, not the hand bone's: the hand
@@ -73,7 +92,11 @@ export interface HeldPropOrient {
  * walking or standing about. Screens and pages tilt their -Z face toward the eyes.
  */
 const HELD_PROP_ORIENT: Readonly<Record<HeldPropKind, { use: HeldPropOrient; carry: HeldPropOrient }>> = {
-  document: { use: { pitch: 50, yaw: 0 }, carry: { pitch: 0, yaw: 90 } },
+  document: {
+    use: { pitch: 50, yaw: 0 },
+    // One hand: at the side. Both: like a tray, a little past the fingers, page to the eyes.
+    carry: { pitch: 0, yaw: 90, both: { pitch: 62, yaw: 0, offset: [0.063, -0.07, 0.029] } },
+  },
   phone: { use: { pitch: 55, yaw: 0 }, carry: { pitch: 0, yaw: 90 } },
   tablet: { use: { pitch: 40, yaw: 0 }, carry: { pitch: 0, yaw: 90 } },
   laptop: { use: { pitch: 0, yaw: 90 }, carry: { pitch: 0, yaw: 90 } },
@@ -221,11 +244,28 @@ function hasUnmanagedChild(propRoot: THREE.Object3D): boolean {
   return false
 }
 
+/** Moves a prop already placed in the right hand to between the hands, as far as they are together. */
+function holdWithBoth(propRoot: THREE.Object3D, grip: TwoHandGrip, offHand: THREE.Object3D): void {
+  offHand.updateWorldMatrix(true, false)
+  tmpOffHand.setFromMatrixPosition(offHand.matrixWorld).applyMatrix4(tmpInvParent)
+  const apart = tmpOffHand.distanceTo(propRoot.position) / Math.max(1e-3, propRoot.scale.x)
+  const k = Math.max(0, Math.min(1, (TWO_HANDS.far - apart) / (TWO_HANDS.far - TWO_HANDS.near)))
+  if (k === 0) return
+  const weight = k * k * (3 - 2 * k)
+  tmpEuler.set(grip.pitch * DEG, grip.yaw * DEG, 0, 'YXZ')
+  tmpQuat.setFromEuler(tmpEuler)
+  tmpGrip.set(...grip.offset).multiply(propRoot.scale).applyQuaternion(tmpQuat)
+  tmpGrip.addScaledVector(tmpOffHand, 0.5).addScaledVector(propRoot.position, 0.5)
+  propRoot.position.lerp(tmpGrip, weight)
+  propRoot.quaternion.slerp(tmpQuat, weight)
+}
+
 /**
  * Sync `propRoot` to follow `boneHandR`'s world transform and show the mesh for `kind`.
  * With `orient`, only the grip position (and scale) follows the hand; the
  * rotation is `orient` in the parent's frame (the character wrapper, which
- * carries the body's yaw). Returns `true` when `propRoot` is visible.
+ * carries the body's yaw). With `orient.both` and `offHand` it moves between the
+ * two hands as they come together. Returns `true` when `propRoot` is visible.
  */
 export function syncHeldProp(
   propRoot: THREE.Object3D,
@@ -233,6 +273,7 @@ export function syncHeldProp(
   boneHandR: THREE.Object3D | null,
   deps?: HeldPropDeps,
   orient?: HeldPropOrient | null,
+  offHand?: THREE.Object3D | null,
 ): boolean {
   if (!kind || !boneHandR) {
     propRoot.visible = false
@@ -252,6 +293,7 @@ export function syncHeldProp(
   if (orient) {
     tmpEuler.set(orient.pitch * DEG, orient.yaw * DEG, 0, 'YXZ')
     propRoot.quaternion.copy(tmpQuat.setFromEuler(tmpEuler))
+    if (orient.both && offHand && propRoot.parent) holdWithBoth(propRoot, orient.both, offHand)
   }
   propRoot.updateMatrixWorld(true)
 

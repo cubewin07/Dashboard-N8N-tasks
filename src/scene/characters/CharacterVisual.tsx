@@ -1216,7 +1216,14 @@ export class CharacterPeople implements PersonVisualSystem {
     const propClip = slot.fidget.clip !== null && slot.fidget.base !== null ? slot.fidget.base : resolution.clip
     const heldKind = resolveHeldProp(propClip, input.carrying, input.seated)
     const playing = slot.fidget.clip !== null ? propClip : (slot.currentClip ?? propClip)
-    syncHeldProp(slot.propRoot, heldKind, assembled.attach.handR, this.deps.propDeps, heldPropOrientation(heldKind, playing))
+    syncHeldProp(
+      slot.propRoot,
+      heldKind,
+      assembled.attach.handR,
+      this.deps.propDeps,
+      heldPropOrientation(heldKind, playing),
+      assembled.attach.handL,
+    )
     const offHandKind = resolveOffHandProp(propClip, input.seated)
     syncHeldProp(
       slot.propRootL,

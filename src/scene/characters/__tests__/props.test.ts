@@ -219,8 +219,41 @@ describe('held props are oriented by the body, not the hand bone (2026-12-03)', 
     expect(screen.z).toBeLessThan(0) // and back toward the person
   })
 
+  it('a paper goes between the hands as they come together, without a jump', () => {
+    const body = new THREE.Group()
+    const right = new THREE.Object3D()
+    const left = new THREE.Object3D()
+    const propRoot = new THREE.Group()
+    body.add(right, left, propRoot)
+    // Somebody walking the other way at the far end of the floor.
+    body.position.set(7, 3, -2)
+    body.rotation.y = 2
+    registerHeldPropModel('document', new THREE.Group())
+    const at = (apart: number) => {
+      right.position.set(-apart / 2, 1.17, 0.38)
+      left.position.set(apart / 2, 1.17, 0.38)
+      syncHeldProp(propRoot, 'document', right, undefined, heldPropOrientation('document', 'carry_walk'), left)
+      return { p: propRoot.position.clone(), q: propRoot.quaternion.clone() }
+    }
+    // Apart: in the right hand alone.
+    expect(at(0.32).p.distanceTo(right.position)).toBeLessThan(1e-6)
+    // Together: level between the hands, its page up and back to the eyes.
+    const held = at(0.18)
+    const middle = new THREE.Vector3(-0.063, 0.118, -0.029).applyQuaternion(held.q).add(held.p)
+    expect(middle.x).toBeCloseTo(0, 2)
+    expect(middle.distanceTo(new THREE.Vector3(0, 1.17, 0.38))).toBeLessThan(0.08)
+    const page = new THREE.Vector3(0, 0, -1).applyQuaternion(held.q)
+    expect(page.y).toBeGreaterThan(0.6)
+    expect(page.z).toBeLessThan(0)
+    for (let d = 0.34, last = at(0.35); d > 0.1; d -= 0.002) {
+      const next = at(d)
+      expect(next.p.distanceTo(last.p)).toBeLessThan(0.02)
+      last = next
+    }
+  })
+
   it('carried papers hang at the side; unknown kinds keep the hand rotation', () => {
-    expect(heldPropOrientation('document', 'carry_walk')).toEqual({ pitch: 0, yaw: 90 })
+    expect(heldPropOrientation('document', 'carry_walk')).toMatchObject({ pitch: 0, yaw: 90 })
     expect(heldPropOrientation('document', 'sit_read')).toEqual({ pitch: 50, yaw: 0 })
     expect(heldPropOrientation(null, 'walk')).toBeNull()
     expect(heldPropOrientation('banana', 'walk')).toBeNull()
