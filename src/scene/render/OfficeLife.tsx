@@ -23,7 +23,7 @@ export function OfficeLife({ layout, reducedMotion = false }: OfficeLifeProps) {
   return (
     <group name="office-life">
       <DeskStatus layout={layout} reducedMotion={reducedMotion} />
-      <DocPiles layout={layout} />
+      <DocPiles layout={layout} reducedMotion={reducedMotion} />
       <Decor layout={layout} />
       <WallClock layout={layout} />
       <Fans layout={layout} reducedMotion={reducedMotion} />

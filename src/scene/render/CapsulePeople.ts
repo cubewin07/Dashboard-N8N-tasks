@@ -240,7 +240,9 @@ export class CapsulePeople implements PersonVisualSystem {
     mesh.name = name
     mesh.count = 0
     mesh.frustumCulled = false
-    mesh.castShadow = castShadow
+    // P12: the sun's shadow map is cached (shadowCache.ts), so a moving person would
+    // leave their shadow behind. People are grounded by `ContactShadows` instead.
+    mesh.castShadow = false
     mesh.receiveShadow = castShadow
     if (castShadow) mesh.customDepthMaterial = this.depthMaterial
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)

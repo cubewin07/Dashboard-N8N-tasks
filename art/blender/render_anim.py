@@ -23,8 +23,9 @@ from lib.export import clear_scene  # noqa: E402
 from lib.render import checker_floor, plain_material, studio  # noqa: E402
 
 N_FRAMES = 7
-SEATED_CLIPS = {"sit_idle", "sit_type", "sit_read", "sit_phone", "sofa_sit", "sleep_desk"}
-DESK_CLIPS = {"sit_type", "sleep_desk"}
+SEATED_CLIPS = {"sit_idle", "sit_type", "sit_read", "sit_phone", "sofa_sit", "sleep_desk",
+                "sit_talk", "sit_listen", "sit_pleased", "sit_frustrated"}
+DESK_CLIPS = {"sit_type", "sleep_desk", "sit_talk", "sit_frustrated"}
 BED_CLIPS = {"sleep_bed"}
 
 

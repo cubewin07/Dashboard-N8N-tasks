@@ -486,7 +486,7 @@ export function OfficeCanvas() {
       data-camera-mode-state={mode}
       data-focused-floor={focusedFloorKey ?? ''}
       style={{ cursor: hoveredFloorKey || personHovered ? 'pointer' : 'default' }}
-      className="relative h-[calc(100dvh-11rem)] min-h-[460px] w-full overflow-hidden rounded-[14px] border border-border bg-surface"
+      className="relative h-[calc(100dvh-15.5rem)] min-h-[460px] w-full overflow-hidden rounded-[14px] border border-border bg-surface"
     >
       <Canvas
         key={recovery.canvasKey}
@@ -500,7 +500,10 @@ export function OfficeCanvas() {
           recovery.watch(gl.domElement)
         }}
         gl={{
-          toneMapping: THREE.NoToneMapping,
+          // P12: Khronos PBR Neutral keeps palette hues and base colours, and rolls off
+          // sunlit highlights that used to clip to flat white.
+          toneMapping: THREE.NeutralToneMapping,
+          toneMappingExposure: 1,
           outputColorSpace: THREE.SRGBColorSpace,
           preserveDrawingBuffer: IS_DEBUG_ENABLED,
         }}
@@ -549,10 +552,11 @@ export function OfficeCanvas() {
               className="hidden min-h-0 shrink md:flex"
             />
           </div>
-          <div className="flex flex-1 justify-center">
+          <div className="@container flex min-w-0 flex-1 justify-center">
             <CameraModeBar floorKeys={floorKeys} />
           </div>
-          <div className="hidden w-60 lg:block" aria-hidden="true" />
+          {/* The simulator panel floats here (OfficePage). */}
+          <div className="hidden w-60 shrink-0 lg:block" aria-hidden="true" />
         </div>
 
         <div className="flex items-end justify-between gap-4">

@@ -23,7 +23,7 @@ test.describe('P10 admin shell (R1, R15)', () => {
 
   test('boss opens Quản trị, tabs follow ?tab=', async ({ page }) => {
     await login(page, 'boss@demo.local')
-    await expect(page).toHaveURL(/#\/$/)
+    await expect(page).toHaveURL(/#\/(\?.*)?$/)
     // The nav entry (sidebar on desktop, "Thêm" sheet on phones).
     const link = page.getByRole('link', { name: 'Quản trị' })
     if (!(await link.isVisible())) await page.getByRole('button', { name: 'Thêm' }).click()

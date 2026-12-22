@@ -60,6 +60,17 @@ function makeTestClip(name: string, duration = 1.0): THREE.AnimationClip {
   return new THREE.AnimationClip(name, duration, [track])
 }
 
+/** The renderer's per-person state, read for assertions only. */
+interface SlotProbe {
+  mixer: THREE.AnimationMixer | null
+  currentClip: string | null
+  currentAction: THREE.AnimationAction | null
+}
+
+function slotOf(system: CharacterPeople, id: string): SlotProbe {
+  return (system as unknown as { slots: Map<string, SlotProbe> }).slots.get(id)!
+}
+
 describe('CharacterVisual / CharacterPeople (P07b-T09, T13)', () => {
   let bodyScene: THREE.Group
   let topScene: THREE.Group
@@ -351,6 +362,94 @@ describe('CharacterVisual / CharacterPeople (P07b-T09, T13)', () => {
     system.dispose()
     expect(customDisposeCount).toBe(51)
     expect(activeGeometries.size).toBe(0)
+  })
+
+  it('pause: animDt 0 freezes the mixer but still poses a newly chosen clip', async () => {
+    const system = new CharacterPeople(makeTestDeps())
+    const input = makeInput('emp_pause')
+    system.sync([input], 1, 1 / 60)
+    await flushPromises()
+    for (let f = 0; f < 10; f += 1) system.sync([input], 1, 1 / 60)
+    const slot = slotOf(system, 'emp_pause')
+    const frozenAt = slot.mixer!.time
+    expect(frozenAt).toBeGreaterThan(0)
+
+    for (let f = 0; f < 30; f += 1) system.sync([input], 1, 1 / 60, 0)
+    expect(slot.mixer!.time).toBe(frozenAt)
+
+    input.pose = 'sit_work'
+    input.seated = true
+    system.sync([input], 1, 1 / 60, 0)
+    expect(slot.currentClip).toBe('sit_type')
+    expect(slot.currentAction!.getEffectiveWeight()).toBe(1)
+    expect(slot.mixer!.time).toBe(frozenAt)
+    system.dispose()
+  })
+
+  it('a running office blends into a new clip, also on frames the update rate skips', async () => {
+    const system = new CharacterPeople(makeTestDeps())
+    const input = makeInput('emp_blend')
+    system.sync([input], 1, 1 / 60)
+    await flushPromises()
+    for (let f = 0; f < 60; f += 1) system.sync([input], 1, 1 / 60)
+    const slot = slotOf(system, 'emp_blend')
+    // 30 updates a second at 60 frames: consecutive starts land on due and skipped frames.
+    for (let k = 0; k < 4; k += 1) {
+      const before = slot.currentAction!
+      input.pose = k % 2 === 0 ? 'sit_work' : 'stand'
+      input.seated = k % 2 === 0
+      system.sync([input], 1, 1 / 60)
+      expect(slot.currentAction).not.toBe(before)
+      expect(before.isRunning()).toBe(true)
+      for (let f = 0; f < 60; f += 1) system.sync([input], 1, 1 / 60)
+      expect(before.isRunning()).toBe(false)
+    }
+    system.dispose()
+  })
+
+  it('a one-shot plays once and then holds the rest pose, not a loop of restarts', async () => {
+    testClips.set('celebrate', makeTestClip('celebrate', 0.5))
+    const system = new CharacterPeople(makeTestDeps())
+    const input = makeInput('emp_once', { pose: 'done' })
+    system.sync([input], 1, 1 / 60)
+    await flushPromises()
+    const slot = slotOf(system, 'emp_once')
+    const seen: string[] = []
+    for (let f = 0; f < 120; f += 1) {
+      system.sync([input], 1, 1 / 30)
+      if (seen[seen.length - 1] !== slot.currentClip) seen.push(slot.currentClip!)
+    }
+    expect(seen).toEqual(['celebrate', 'idle'])
+    system.dispose()
+  })
+
+  it('people in a conversation turn their heads towards each other', async () => {
+    const system = new CharacterPeople(makeTestDeps())
+    // Side by side, both facing +Z: each has to look sideways at the other.
+    const a = makeInput('emp_look_a', { pose: 'talk', x: 0 })
+    const b = makeInput('emp_look_b', { pose: 'listen', x: 1 })
+    const far = makeInput('emp_look_far', { pose: 'talk', x: 9 })
+    system.sync([a, b, far], 3, 1 / 60)
+    await flushPromises()
+    // Ten seconds: a passing glance would have looked away by now.
+    for (let f = 0; f < 600; f += 1) system.sync([a, b, far], 3, 1 / 60)
+    const head = (id: string) =>
+      (system as unknown as { slots: Map<string, { gazeTarget: number }> }).slots.get(id)!.gazeTarget
+    // Positive turns left (+X): the speaker's neck turns less than the listener's.
+    expect(head('emp_look_a')).toBeGreaterThan(0.3)
+    expect(head('emp_look_b')).toBeLessThan(-0.5)
+    expect(head('emp_look_far')).toBe(0)
+    // These clips leave the neck alone, so three.js never rewrites it: the turn must
+    // still be the glance itself, not ten seconds of glances added up.
+    const neck = (id: string) => {
+      const { headBone, neckPose } = (
+        system as unknown as { slots: Map<string, { headBone: THREE.Bone; neckPose: THREE.Quaternion }> }
+      ).slots.get(id)!
+      return headBone.quaternion.angleTo(neckPose)
+    }
+    expect(neck('emp_look_a')).toBeCloseTo(Math.abs(head('emp_look_a')), 1)
+    expect(neck('emp_look_b')).toBeCloseTo(Math.abs(head('emp_look_b')), 1)
+    system.dispose()
   })
 
   it('T09/R3/R8: applies seated seatYOffset, camera frustum culling, and hidden floor 0 Hz LOD', async () => {

@@ -125,6 +125,7 @@
   },
   "life": {
     "deskScreen": "screen",
+    "swivelChairs": ["chair_office_01", "chair_office_02"],
     "clock": { "model": "clock_wall_01", "hour": "hand_hour", "minute": "hand_minute" },
     "fan": { "model": "fan_ceiling_01", "blades": "blades" },
     "aquarium": { "model": "aquarium_01", "fish": "fish" },

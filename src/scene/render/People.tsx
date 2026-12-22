@@ -19,10 +19,12 @@ import type { BuildingLayout } from '@/scene/layout'
 import { CharacterPeople, resolveCharacterMode } from '@/scene/characters/CharacterVisual'
 import { bindSavedAppearances } from '@/scene/characters/appearanceSync'
 import { CapsulePeople } from './CapsulePeople'
+import { ContactShadows } from './ContactShadows'
 import { toWorldX, toWorldZ } from './coords'
 import { ElevatorCars } from './ElevatorCars'
+import { LocomotionTracker, type LocomotionTarget } from './locomotion'
 import { lodBand, lodRuntime, overrideBand, type LodBand, type LodOverride } from './lod'
-import { NameLabels, type NameLabelsHandle } from './NameLabels'
+import { NAME_LIFT, NameLabels, type NameLabelsHandle } from './NameLabels'
 import { SCENE_PALETTE } from './palette'
 import { peopleRuntime, resetPeopleRuntime, type PersonSight } from './peopleRuntime'
 import { PersonIndicators } from './PersonIndicators'
@@ -37,6 +39,8 @@ export interface PeopleProps {
 }
 
 const FONT_URL = `${import.meta.env.BASE_URL}assets/fonts/BeVietnamPro-SemiBold.ttf`
+/** The hovered, followed or selected person's name (m, before distance scaling). */
+const LABEL_FONT_SIZE = 0.3
 const IS_DEV = Boolean(import.meta.env.DEV)
 
 /** Longest task title shown under a name (near band). */
@@ -97,6 +101,16 @@ const HIDDEN_SNAP_FEED_MS = 2 * 60_000
 
 const rawBands: LodBand[] = []
 const lodOverride: LodOverride = { mode: 'overview', focusedFloorIndex: null, followedFloorIndex: null }
+const locoTarget: LocomotionTarget = {
+  x: 0,
+  z: 0,
+  yaw: 0,
+  floorIndex: 0,
+  opacity: 1,
+  seated: false,
+  walking: false,
+  riding: false,
+}
 
 /**
  * Everybody in the building. Owns the director, ticks it at a fixed 10 Hz
@@ -131,6 +145,7 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
   const characterPeopleRef = useRef<CharacterPeople | null>(null)
   const carsRef = useRef<ElevatorCars | null>(null)
   const indicatorsRef = useRef<PersonIndicators | null>(null)
+  const shadowsRef = useRef<ContactShadows | null>(null)
   const namesRef = useRef<NameLabelsHandle | null>(null)
   const layoutRef = useRef(artLayout)
   const reducedMotionRef = useRef(reducedMotion)
@@ -140,6 +155,8 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
   /** Set when the tab comes back after the feed moved on: snap instead of catching up. */
   const snapRef = useRef(false)
   const clockRef = useRef(new ClockRateEstimator())
+  /** P12: body mass on top of the director's positions (eases, lean, real ground speed). */
+  const locomotionRef = useRef(new LocomotionTracker())
   const tintsRef = useRef<{
     config: OrgConfig | null
     map: Map<EmployeeId, string>
@@ -189,11 +206,13 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
     const visual: PersonVisualSystem = characterPeople ?? new CapsulePeople()
     const cars = new ElevatorCars()
     const indicators = new PersonIndicators()
+    const shadows = new ContactShadows()
     visual.setReducedMotion(reducedMotionRef.current)
     indicators.setReducedMotion(reducedMotionRef.current)
     cars.build(layoutRef.current)
-    root.add(visual.object, cars.object, indicators.object)
+    root.add(shadows.object, visual.object, cars.object, indicators.object)
     visualRef.current = visual
+    shadowsRef.current = shadows
     characterPeopleRef.current = characterPeople
     carsRef.current = cars
     indicatorsRef.current = indicators
@@ -226,7 +245,9 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
       characterPeopleRef.current = null
       carsRef.current = null
       indicatorsRef.current = null
-      root.remove(visual.object, cars.object, indicators.object)
+      shadowsRef.current = null
+      root.remove(shadows.object, visual.object, cars.object, indicators.object)
+      shadows.dispose()
       visual.dispose()
       cars.dispose()
       indicators.dispose()
@@ -376,6 +397,7 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
     if (snapRef.current) {
       snapRef.current = false
       director.snap()
+      locomotionRef.current.reset()
       accRef.current = 0
     }
 
@@ -447,6 +469,9 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
     const halfW = layout.footprint.w
     const halfD = layout.footprint.d
     const tints = tintsRef.current.map
+    const locomotion = locomotionRef.current
+    locomotion.beginFrame()
+    const motion = reducedMotionRef.current ? 0 : 1
     for (let i = 0; i < sims.length; i += 1) {
       const sim = sims[i]!
       const input = inputs[i]!
@@ -475,6 +500,24 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
       const hidden = !sim.visible || isFloorFaded(sim.floorIndex, active)
       input.opacity = hidden ? 0 : sim.opacity
       input.lod = 0
+
+      // P12: ease the body after the director's point (start/stop, corners, facing, lean).
+      locoTarget.x = input.x
+      locoTarget.z = input.z
+      locoTarget.yaw = input.yaw
+      locoTarget.floorIndex = sim.floorIndex
+      locoTarget.opacity = sim.visible ? sim.opacity : 0
+      locoTarget.seated = sim.seated
+      locoTarget.walking = sim.pose === 'walk' || sim.pose === 'carry_walk'
+      locoTarget.riding = sim.inCar >= 0
+      const body = locomotion.step(sim.id, locoTarget, dt, motion)
+      input.x = body.x
+      input.z = body.z
+      input.yaw = body.yaw
+      input.moveSpeed = body.speed
+      input.lean = body.lean
+      input.bank = body.bank
+      input.turnRate = body.yawVel
     }
     if (characterPeopleRef.current) {
       characterPeopleRef.current.setCamera(frame.camera)
@@ -482,6 +525,7 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
     }
     const animDt = factor > 0 ? dt : 0
     visual.sync(inputs, sims.length, dt, animDt)
+    shadowsRef.current?.sync(inputs, sims.length)
     cars.update(director.elevators(), alpha)
     const counts = indicators.sync(inputs, sims.length, visual, frame.camera.position, animDt, dt)
     peopleRuntime.indicators = counts
@@ -489,6 +533,13 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
 
     const shownId = ui.hoveredId ?? ui.followedId ?? ui.selectedId
     const names = tintsRef.current.names
+    // The one big label: readable from the overview and not huge up close.
+    let labelScale = 1
+    const shownOnScreen = shownId !== null && visual.headOf(shownId, tmpHead)
+    if (shownOnScreen) {
+      tmpHead.y += NAME_LIFT
+      labelScale = Math.max(0.8, Math.min(4.5, frame.camera.position.distanceTo(tmpHead) / 14))
+    }
     peopleRuntime.namesInUse =
       namesRef.current?.update({
         inputs,
@@ -496,6 +547,9 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
         visual,
         camera: frame.camera,
         excludeId: shownId,
+        excludeLabel: shownOnScreen
+          ? { text: names.get(shownId) ?? '', fontSize: LABEL_FONT_SIZE * labelScale }
+          : null,
         textOf: (id) => {
           const name = names.get(id) ?? ''
           const taskId = state.people[id]?.taskId
@@ -506,23 +560,21 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
 
     const label = labelRef.current
     if (label) {
-      const id = shownId
-      if (id && visual.headOf(id, tmpHead)) {
-        label.visible = true
-        label.position.set(tmpHead.x, tmpHead.y + 0.3, tmpHead.z)
+      label.visible = shownOnScreen
+      if (shownOnScreen) {
+        label.position.copy(tmpHead)
         label.quaternion.copy(frame.camera.quaternion)
-        // Readable from the overview and not huge up close.
-        const dist = frame.camera.position.distanceTo(label.position)
-        label.scale.setScalar(Math.max(0.8, Math.min(4.5, dist / 14)))
-      } else {
-        label.visible = false
+        label.scale.setScalar(labelScale)
       }
     }
 
     // Keep drawing while anything moves; a few extra frames let fades finish
     // or queued 3D character assemblies complete.
     if (factor > 0) invalidate()
-    else if (
+    else if (locomotionRef.current.settling > 0) {
+      // Bodies still easing into place after a pause or an arrival.
+      invalidate()
+    } else if (
       characterPeopleRef.current &&
       characterPeopleRef.current.canProcessQueue &&
       characterPeopleRef.current.getDebugSnapshot().queued > 0
@@ -541,7 +593,7 @@ export function People({ layout, elevator, reducedMotion = false }: PeopleProps)
         ref={labelRef}
         visible={false}
         font={FONT_URL}
-        fontSize={0.3}
+        fontSize={LABEL_FONT_SIZE}
         anchorX="center"
         anchorY="bottom"
         color={SCENE_PALETTE.people.label}

@@ -87,23 +87,44 @@ describe('P05 idle brain (P05-T09)', () => {
 })
 
 describe('P05 calendar (P05-T11)', () => {
-  it('at 12:05 at least 80 % of idle / resting people are napping', () => {
-    const lunchStart = Date.parse('2026-11-02T05:00:00.000Z')
+  const lunchStart = Date.parse('2026-11-02T05:00:00.000Z') // 12:00 Asia/Ho_Chi_Minh
+  const EATING = new Set(['lunch_eat', 'lunch_together'])
+
+  function lunchAt(minutes: number) {
     const { director, state } = runDirector({
       seed: 'idle-lunch',
       director: { idle },
-      durationMs: lunchStart - Date.parse(golden.startIso) + 5 * 60_000,
+      durationMs: lunchStart - Date.parse(golden.startIso) + minutes * 60_000,
     })
     const free = Object.values(state.people).filter(
       (p) => p.activity === 'resting' || p.activity === 'idle',
     )
-    expect(free.length).toBeGreaterThan(5)
-    const napping = free.filter((p) => director.person(p.employeeId)?.idleKey === 'lunch_nap')
-    expect(napping.length / free.length).toBeGreaterThanOrEqual(0.8)
-    // Working people are never sent to nap.
+    // Working people are never sent to lunch.
     for (const p of Object.values(state.people)) {
       if (p.activity === 'working') expect(director.person(p.employeeId)?.idleKey ?? null).toBeNull()
     }
+    return { director, free }
+  }
+
+  it('at 12:05 at least 80 % of idle / resting people are eating, sitting down', () => {
+    const { director, free } = lunchAt(5)
+    expect(free.length).toBeGreaterThan(5)
+    const eating = free.filter((p) => EATING.has(director.person(p.employeeId)?.idleKey ?? ''))
+    expect(eating.length / free.length).toBeGreaterThanOrEqual(0.8)
+    // Nobody eats lunch lying down or napping in a chair.
+    for (const p of eating) {
+      expect(['eat', 'walk', 'carry_walk', 'stand', 'wait_elevator', 'ride', 'wait_stand']).toContain(
+        director.person(p.employeeId)!.pose,
+      )
+    }
+    expect(eating.some((p) => director.person(p.employeeId)!.pose === 'eat')).toBe(true)
+  })
+
+  it('at 12:45 at least 80 % of idle / resting people are napping', () => {
+    const { director, free } = lunchAt(45)
+    expect(free.length).toBeGreaterThan(5)
+    const napping = free.filter((p) => director.person(p.employeeId)?.idleKey === 'lunch_nap')
+    expect(napping.length / free.length).toBeGreaterThanOrEqual(0.8)
   })
 
   it('at 23:00 cs shift workers stay at their desks while marketing rests', () => {
@@ -117,8 +138,9 @@ describe('P05 calendar (P05-T11)', () => {
     for (const id of cs) set(id, 'idle')
     for (const id of mkt) set(id, 'off_shift')
     w.run(1)
+    const atDesk = new Set(idle.options.filter((o) => o.slotTypes.length === 0 && !o.when).map((o) => o.key))
     for (const id of cs) {
-      expect(w.director.person(id)!.idleKey).toBe('stay_at_desk')
+      expect(atDesk.has(w.director.person(id)!.idleKey ?? '')).toBe(true)
       expect(w.debug(id)!.intent).toMatch(/^IdleAtDesk/)
     }
     for (const id of mkt) {

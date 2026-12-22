@@ -9,7 +9,7 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '@/app/auth'
 import { CommandButton, ListSkeleton, LoadErrorState, PageHeader, TimeAgo } from '@/components'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -24,10 +24,18 @@ import { priorityTone, toneClasses } from '@/lib/status'
 import { cn, fmt } from '@/lib/utils'
 import { useBootFailure, useConfig, useFeedPhase, useLabel, useOfficeSelector } from '@/office/hooks'
 import { startOffice } from '@/office/store'
+import { dropLingering, lingerOn, mergeLingering, type LingerMap } from './lingering'
 
 const APPLIED_GRACE_MS = 1500
 
-function BossQueueCard({ item }: { item: BossQueueItem }) {
+interface BossQueueCardProps {
+  item: BossQueueItem
+  /** Resolved: fading out, nothing on it can be used any more. */
+  leaving: boolean
+  onLeft: (id: string) => void
+}
+
+function BossQueueCard({ item, leaving, onLeft }: BossQueueCardProps) {
   const { t } = useI18n()
   const label = useLabel()
   const { session } = useAuth()
@@ -36,6 +44,13 @@ function BossQueueCard({ item }: { item: BossQueueItem }) {
   const [whyOpen, setWhyOpen] = useState(true)
   const [note, setNote] = useState('')
   const [answer, setAnswer] = useState('')
+
+  const id = item.id
+  useEffect(() => {
+    if (!leaving) return
+    const timer = setTimeout(() => onLeft(id), APPLIED_GRACE_MS)
+    return () => clearTimeout(timer)
+  }, [leaving, id, onLeft])
 
   const pTone = priorityTone[item.priority]
   const pCls = toneClasses[pTone]
@@ -84,7 +99,13 @@ function BossQueueCard({ item }: { item: BossQueueItem }) {
       data-queue-item={item.id}
       data-task-id={item.taskId}
       data-queue-kind={item.kind}
-      className="space-y-3.5 rounded-[14px] border border-border bg-surface p-4"
+      data-leaving={leaving || undefined}
+      className={cn(
+        'space-y-3.5 rounded-[14px] border border-border bg-surface p-4 transition-shadow duration-200 hover:shadow-[var(--shadow-soft)]',
+        // P12-T04: a resolved card shows its "Đã áp dụng" state in place, then fades away.
+        leaving && 'pointer-events-none animate-leave',
+      )}
+      style={leaving ? { animationDuration: `${APPLIED_GRACE_MS}ms` } : undefined}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
@@ -181,6 +202,7 @@ function BossQueueCard({ item }: { item: BossQueueItem }) {
             <textarea
               id={`note-${item.id}`}
               data-review-note-input
+              readOnly={leaving}
               rows={2}
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -199,6 +221,7 @@ function BossQueueCard({ item }: { item: BossQueueItem }) {
             <CommandButton
               size="sm"
               icon={Check}
+              disabled={leaving}
               data-testid={`approve-${item.id}`}
               officeCommand={() => makeDecideCommand('approved')}
             >
@@ -209,7 +232,7 @@ function BossQueueCard({ item }: { item: BossQueueItem }) {
               size="sm"
               variant="outline"
               icon={RotateCcw}
-              disabled={note.trim().length === 0}
+              disabled={leaving || note.trim().length === 0}
               data-testid={`changes-${item.id}`}
               officeCommand={() => makeDecideCommand('changes_requested')}
             >
@@ -220,6 +243,7 @@ function BossQueueCard({ item }: { item: BossQueueItem }) {
               size="sm"
               variant="outline"
               icon={X}
+              disabled={leaving}
               data-testid={`reject-${item.id}`}
               officeCommand={() => makeDecideCommand('rejected')}
             >
@@ -262,6 +286,7 @@ function BossQueueCard({ item }: { item: BossQueueItem }) {
             <input
               id={`answer-${item.id}`}
               data-question-answer-input
+              readOnly={leaving}
               type="text"
               name="answer"
               autoComplete="off"
@@ -273,7 +298,7 @@ function BossQueueCard({ item }: { item: BossQueueItem }) {
             <CommandButton
               size="sm"
               icon={MessageSquareWarning}
-              disabled={answer.trim().length === 0}
+              disabled={leaving || answer.trim().length === 0}
               data-testid={`answer-${item.id}`}
               officeCommand={makeAnswerCommand}
             >
@@ -309,37 +334,30 @@ export function QueuePage() {
   // Keep recently resolved items mounted briefly so the CommandButton 'applied' state is visible before leaving
   // Items that left the live queue are captured during render (no effect, so the
   // row never unmounts) and cleared by a timer once the grace period ends.
-  const [lingerMap, setLingerMap] = useState<Record<string, BossQueueItem>>({})
+  // Each lingering item keeps the place it had, so it stays where the boss clicked it,
+  // and each card runs its own grace period (`onLeft`).
+  const [lingerMap, setLingerMap] = useState<LingerMap<BossQueueItem>>({})
   const [prevLiveItems, setPrevLiveItems] =
     useState<BossQueueItem[]>(liveBossItems)
 
+  const liveBossIds = useMemo(
+    () => new Set(liveBossItems.map((i) => i.id)),
+    [liveBossItems],
+  )
   if (prevLiveItems !== liveBossItems) {
     setPrevLiveItems(liveBossItems)
-    const currentIds = new Set(liveBossItems.map((i) => i.id))
-    const removed = prevLiveItems.filter((i) => !currentIds.has(i.id))
-    if (removed.length > 0) {
-      const next = { ...lingerMap }
-      for (const item of removed) {
-        next[item.id] = item
-      }
-      setLingerMap(next)
+    const prevIds = new Set(prevLiveItems.map((i) => i.id))
+    if (prevLiveItems.some((i) => !liveBossIds.has(i.id))) {
+      const shown = mergeLingering(prevLiveItems, Object.values(lingerMap), prevIds)
+      setLingerMap(lingerOn(shown, liveBossIds))
     }
   }
+  const onLeft = useCallback((id: string) => setLingerMap((map) => dropLingering(map, id)), [])
 
-  const hasLingering = Object.keys(lingerMap).length > 0
-  useEffect(() => {
-    if (!hasLingering) return
-    const timer = setTimeout(() => setLingerMap({}), APPLIED_GRACE_MS)
-    return () => clearTimeout(timer)
-  }, [lingerMap, hasLingering])
-
-  const displayedBossItems = useMemo(() => {
-    const liveIds = new Set(liveBossItems.map((i) => i.id))
-    const lingering = Object.values(lingerMap).filter(
-      (i) => !liveIds.has(i.id),
-    )
-    return [...liveBossItems, ...lingering]
-  }, [liveBossItems, lingerMap])
+  const displayedBossItems = useMemo(
+    () => mergeLingering(liveBossItems, Object.values(lingerMap), liveBossIds),
+    [liveBossItems, lingerMap, liveBossIds],
+  )
 
   const departmentApprovers = useMemo(() => {
     if (!state || !config) return []
@@ -431,9 +449,9 @@ export function QueuePage() {
             <p className="text-sm text-muted-foreground">{t.queue.emptyBoss}</p>
           </div>
         ) : (
-          <div data-boss-queue-list className="space-y-4">
+          <div data-boss-queue-list className="stagger-in space-y-4">
             {displayedBossItems.map((item) => (
-              <BossQueueCard key={item.id} item={item} />
+              <BossQueueCard key={item.id} item={item} leaving={!liveBossIds.has(item.id)} onLeft={onLeft} />
             ))}
           </div>
         )}
@@ -445,7 +463,7 @@ export function QueuePage() {
         ) : phase === 'connecting' ? (
           <ListSkeleton label={t.queue.loading} />
         ) : (
-        <div data-dept-queue-list className="grid gap-4 md:grid-cols-2">
+        <div data-dept-queue-list className="stagger-in grid gap-4 md:grid-cols-2">
           {departmentApprovers.map(({ emp, role, dept, pileCount, topItems }) => (
             <section
               key={emp.id}

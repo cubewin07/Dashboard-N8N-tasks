@@ -34,6 +34,8 @@ export interface PlanContext {
   deskOf: (id: EmployeeId) => Station | null
   /** Pre-drawn start delay (visual seconds) for leisure plans. */
   jitterSeconds: number
+  /** Pre-drawn moment to notice that a break is over (0 when not on one). */
+  noticeSeconds?: number
   /** P05-T07: the seat or line place of somebody waiting face to face (`seating.ts`). */
   waitingPlace?: (id: EmployeeId) => WaitingPlace | null
 }
@@ -181,6 +183,7 @@ export function plan(intent: Intent, me: PlanPerson, ctx: PlanContext): Action[]
     case 'ReturnToDesk':
     case 'Arrive': {
       if (!desk) return out
+      if (ctx.noticeSeconds) out.push({ k: 'wait', seconds: ctx.noticeSeconds })
       standUp(out, me)
       toStation(out, cursor, ctx, desk, mode)
       return out
@@ -195,7 +198,7 @@ export function plan(intent: Intent, me: PlanPerson, ctx: PlanContext): Action[]
       standUp(out, me)
       out.push({ k: 'pick', item: 'document' })
       travel(out, cursor, ctx, target.floorIndex, visitorPoint(ctx, target, me.id), mode)
-      out.push({ k: 'face', toward: { x: target.slot.x, z: target.slot.z } })
+      out.push({ k: 'face', toward: target.seat, host: intent.toEmployeeId })
       // R6: review papers join the approver's pile; handed-off / assigned
       // work is put on the new owner's desk.
       out.push({
@@ -207,7 +210,8 @@ export function plan(intent: Intent, me: PlanPerson, ctx: PlanContext): Action[]
         ),
         errandId: intent.errandId,
       })
-      out.push({ k: 'wait', seconds: TUNING.dropWaitSeconds })
+      // The handover: a few words before leaving.
+      out.push({ k: 'wait', seconds: TUNING.dropWaitSeconds, pose: 'talk' })
       return out
     }
 
@@ -219,7 +223,7 @@ export function plan(intent: Intent, me: PlanPerson, ctx: PlanContext): Action[]
       }
       standUp(out, me)
       travel(out, cursor, ctx, target.floorIndex, visitorPoint(ctx, target, me.id), mode)
-      out.push({ k: 'face', toward: target.seat })
+      out.push({ k: 'face', toward: target.seat, host: intent.toEmployeeId })
       out.push({ k: 'emote', kind: 'wave', seconds: TUNING.askWaveSeconds })
       out.push({
         k: 'emote',
@@ -274,7 +278,7 @@ export function plan(intent: Intent, me: PlanPerson, ctx: PlanContext): Action[]
       }
       standUp(out, me)
       travel(out, cursor, ctx, helper.floorIndex, visitorPoint(ctx, helper, me.id), mode)
-      out.push({ k: 'face', toward: helper.seat })
+      out.push({ k: 'face', toward: helper.seat, host: intent.helperId })
       out.push({ k: 'hold', pose: 'talk' })
       return out
     }

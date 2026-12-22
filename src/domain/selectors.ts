@@ -481,22 +481,26 @@ export function whyLevel(
   return res
 }
 
-export function bossQueue(state: OfficeState): BossQueueItem[] {
-  const cache = getSelectorCache(state)
-  if (cache.bossQueue) return cache.bossQueue
-
-  const roleMap = new Map(state.config.roles.map((r) => [r.key, r]))
-  const empMap = new Map(state.config.employees.map((e) => [e.id, e]))
-  const deptMap = new Map(state.config.departments.map((d) => [d.id, d]))
-
-  const ownerIds = new Set<EmployeeId>(
-    state.config.employees
+/** People whose decision is the boss's: work in their hands waits for the boss, whatever its level. */
+export function bossIds(config: OrgConfig): Set<EmployeeId> {
+  const roleMap = new Map(config.roles.map((r) => [r.key, r]))
+  return new Set(
+    config.employees
       .filter((e) => {
         const r = roleMap.get(e.roleKey)
         return r?.caps.humanOwner === true || r?.caps.approveLevel === 'boss'
       })
       .map((e) => e.id),
   )
+}
+
+export function bossQueue(state: OfficeState): BossQueueItem[] {
+  const cache = getSelectorCache(state)
+  if (cache.bossQueue) return cache.bossQueue
+
+  const empMap = new Map(state.config.employees.map((e) => [e.id, e]))
+  const deptMap = new Map(state.config.departments.map((d) => [d.id, d]))
+  const ownerIds = bossIds(state.config)
 
   const items: BossQueueItem[] = []
 

@@ -5,7 +5,7 @@ async function loginAsBoss(page: Page) {
   await page.locator('#login-email').fill('boss@demo.local')
   await page.locator('#login-password').fill('123456')
   await page.locator('button[type="submit"]').click()
-  await expect(page).toHaveURL(/#\/$/)
+  await expect(page).toHaveURL(/#\/(\?.*)?$/)
 }
 
 async function openAdmin(page: Page, tab: string) {

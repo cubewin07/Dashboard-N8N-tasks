@@ -1,6 +1,7 @@
 // The ONE place for status → colour/icon/i18n-key mappings. Don't re-derive these in components.
 import type { Priority } from '@/domain/primitives'
 import type { PersonActivity } from '@/domain/work'
+import type { WorkStage } from '@/domain/workflow'
 
 export type Tone = 'working' | 'waiting' | 'blocked' | 'done' | 'idle' | 'offline'
 
@@ -15,6 +16,15 @@ export const activityTone: Record<PersonActivity, Tone> = {
   in_meeting: 'working',
   resting: 'idle',
   off_shift: 'offline',
+}
+
+export const workStageTone: Record<WorkStage, Tone> = {
+  queued: 'idle',
+  working: 'working',
+  stuck: 'blocked',
+  review: 'waiting',
+  boss: 'waiting',
+  done: 'done',
 }
 
 export const priorityTone: Record<Priority, Tone> = {

@@ -78,17 +78,23 @@ export function LoginPage() {
 
   return (
     <div
-      className="flex min-h-screen w-full flex-col items-center justify-center bg-background px-4 py-8"
+      className="relative isolate flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-background px-4 py-8"
       style={{
         backgroundImage: 'radial-gradient(var(--border) 1px, transparent 1px)',
         backgroundSize: '20px 20px',
       }}
     >
-      <div className="w-full max-w-sm">
-        <Card className="shadow-[var(--shadow-soft)]">
+      {/* P12-T04: two slow tinted glows behind the card. Decorative only. */}
+      <span aria-hidden className="login-glow -left-24 -top-24 -z-10 size-80 bg-primary-soft" />
+      <span
+        aria-hidden
+        className="login-glow -bottom-28 -right-20 -z-10 size-96 bg-working-soft [animation-delay:-9s]"
+      />
+      <div className="w-full max-w-sm animate-rise-in">
+        <Card className="shadow-[var(--shadow-lift)]">
           <CardHeader className="text-center">
             <div className="mx-auto mb-2 flex items-center justify-center gap-2">
-              <span className="text-xl font-bold text-primary" aria-hidden>
+              <span className="text-xl font-bold text-primary motion-safe:animate-bump" aria-hidden>
                 ◆
               </span>
               <span className="text-xl font-bold tracking-tight text-foreground">{t.common.app.name}</span>
@@ -105,14 +111,14 @@ export function LoginPage() {
             {error && (
               <div
                 role="alert"
-                className="mb-4 rounded-xl border border-blocked/30 bg-blocked-soft p-3 text-sm text-blocked"
+                className="mb-4 animate-fade-in rounded-xl border border-blocked/30 bg-blocked-soft p-3 text-sm text-blocked"
               >
                 {error}
               </div>
             )}
 
             {mode === 'login' ? (
-              <form onSubmit={handleSignIn} className="space-y-4">
+              <form onSubmit={handleSignIn} className="animate-fade-in space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="login-email">{t.login.emailLabel}</Label>
                   <Input
@@ -179,7 +185,7 @@ export function LoginPage() {
                 </Button>
               </form>
             ) : resetSent ? (
-              <div className="space-y-4 text-center">
+              <div className="animate-fade-in space-y-4 text-center">
                 <div
                   role="status"
                   className="rounded-xl border border-primary/20 bg-primary-soft p-3 text-sm text-foreground"
@@ -200,7 +206,7 @@ export function LoginPage() {
                 </Button>
               </div>
             ) : (
-              <form onSubmit={handleSendReset} className="space-y-4">
+              <form onSubmit={handleSendReset} className="animate-fade-in space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="reset-email">{t.login.emailLabel}</Label>
                   <Input

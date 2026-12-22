@@ -30,7 +30,8 @@ export function pileInstances(domainCount: number, inTransit: number, maxSheets:
   return { sheets: pileSheets(count, maxSheets), label: count > 0 ? String(count) : '' }
 }
 
-const JITTER_XZ = 0.012
+/** Largest sideways offset of a sheet on its pile (m). */
+export const JITTER_XZ = 0.012
 const JITTER_YAW = 0.07
 
 /** Deterministic small jitter per sheet, seeded by the pile id (no Math.random). */

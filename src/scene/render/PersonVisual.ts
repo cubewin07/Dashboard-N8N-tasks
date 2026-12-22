@@ -43,6 +43,17 @@ export interface PersonVisualInput {
   opacity: number
   /** 0 near … 2 far: an implementation may simplify distant people. */
   lod: 0 | 1 | 2
+  /**
+   * P12 locomotion (`locomotion.ts`), all optional so simple callers (previews,
+   * tests) can leave them out. Ground speed actually covered, m/s per real second.
+   */
+  moveSpeed?: number
+  /** Forward lean (rad, + = forward), from acceleration. */
+  lean?: number
+  /** Side roll into a turn (rad). */
+  bank?: number
+  /** Facing angular velocity (rad/s, + = turning left). */
+  turnRate?: number
 }
 
 /** One implementation is active at a time. */

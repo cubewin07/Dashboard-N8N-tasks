@@ -10,7 +10,7 @@ test.describe('P01 foundation smoke', () => {
     await page.locator('#login-password').fill('123456')
     await page.locator('button[type="submit"]').click()
 
-    await expect(page).toHaveURL(/#\/$/)
+    await expect(page).toHaveURL(/#\/(\?.*)?$/)
 
     if (testInfo.project.name === 'phone') {
       await expect(page.locator('[data-org-list]')).toBeVisible()
@@ -120,5 +120,28 @@ test.describe('P01 foundation smoke', () => {
     await page.locator('#confirm-new-password').fill('1234567')
     await page.getByRole('button', { name: 'Lưu mật khẩu mới' }).click()
     await expect(page.getByText('Đã cập nhật mật khẩu thành công')).toBeVisible()
+  })
+
+  // The home route once decided who may open it before anyone had signed in, and
+  // kept that answer: a first visit ended on an empty page until a reload.
+  test('a first visit to the site root shows the home page after signing in', async ({ page }) => {
+    await page.goto('./')
+    await page.locator('#login-email').fill('boss@demo.local')
+    await page.locator('#login-password').fill('123456')
+    await page.locator('button[type="submit"]').click()
+
+    await expect(page.locator('main h1')).toBeVisible()
+  })
+
+  test('opening #/admin signed out still works once the boss signs in', async ({ page }) => {
+    await page.goto('./#/admin')
+    await page.locator('#login-email').fill('boss@demo.local')
+    await page.locator('#login-password').fill('123456')
+    await page.locator('button[type="submit"]').click()
+    await expect(page.locator('main h1')).toBeVisible()
+
+    await page.goto('./#/admin')
+    await expect(page).toHaveURL(/#\/admin/)
+    await expect(page.locator('main h1')).toHaveText('Quản trị')
   })
 })

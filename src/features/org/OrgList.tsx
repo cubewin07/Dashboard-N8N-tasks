@@ -47,7 +47,7 @@ export function OrgList({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <div data-org-list className="space-y-4">
+    <div data-org-list className="stagger-in space-y-4">
       {floors.map((floor) => (
         <FloorSection
           key={floor.floorKey}

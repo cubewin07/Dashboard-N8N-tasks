@@ -250,6 +250,17 @@ export function deriveIntent(
   switch (activity) {
     case 'working': {
       const task = person.taskId ? state.tasks[person.taskId] : undefined
+      // A colleague agreed to help: go over and go through it together.
+      const help = askIndex(state).helpByFrom.get(person.employeeId)
+      if (
+        help?.status === 'accepted' &&
+        help.toId &&
+        help.toId !== person.employeeId &&
+        state.tasks[help.taskId]?.status === 'waiting_help' &&
+        hasPlace(state, layout, help.toId)
+      ) {
+        return { kind: 'HelpAt', helperId: help.toId, helpId: help.id }
+      }
       return atDeskOr(memory, {
         kind: 'WorkAtDesk',
         pose: task?.status === 'blocked' ? 'stuck' : 'sit_work',
@@ -287,7 +298,8 @@ export function deriveIntent(
       return atDeskOr(memory, { kind: 'WorkAtDesk', pose: 'wait_seat' })
     }
     case 'helping':
-      return atDeskOr(memory, { kind: 'WorkAtDesk', pose: 'talk' })
+      // On the phone with the colleague; a visit turns it into a real conversation.
+      return atDeskOr(memory, { kind: 'WorkAtDesk', pose: 'sit_phone' })
     case 'in_meeting':
       return { kind: 'MeetAt' }
     case 'idle':

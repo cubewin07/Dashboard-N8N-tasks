@@ -106,6 +106,15 @@ export function useReducedMotionPref(): boolean {
   return useOfficePrefs(selectReducedMotion)
 }
 
+/**
+ * P12-T04: the 2D app calms down when either the boss chose "Giảm chuyển động" or the
+ * operating system asks for it. The CSS media rule cannot be switched off from here, so an
+ * explicit "Tắt" never brings back motion the OS has turned off.
+ */
+export function selectReduceUiMotion(s: OfficePrefs): boolean {
+  return selectReducedMotion(s) || s.systemReducedMotion
+}
+
 /** Effective 3D quality: the user's choice within what the device can do. */
 export function useOfficeQuality(): Quality {
   const choice = useOfficePrefs((s) => s.qualityChoice)

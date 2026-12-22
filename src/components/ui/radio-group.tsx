@@ -16,7 +16,7 @@ export const RadioGroupItem = forwardRef<ElementRef<typeof RadioGroupPrimitive.I
     )}
     {...props}
   >
-    <RadioGroupPrimitive.Indicator className="size-2.5 rounded-full bg-primary" />
+    <RadioGroupPrimitive.Indicator className="size-2.5 animate-bump rounded-full bg-primary" />
   </RadioGroupPrimitive.Item>
 ))
 RadioGroupItem.displayName = 'RadioGroupItem'

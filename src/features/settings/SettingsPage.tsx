@@ -99,7 +99,7 @@ export function SettingsPage() {
     <div className="space-y-6 pb-12">
       <PageHeader title={t.settings.title} description={t.settings.description} />
 
-      <div className="max-w-2xl space-y-6">
+      <div className="stagger-in max-w-2xl space-y-6">
         {/* 1. Language section */}
         <Card>
           <CardHeader>

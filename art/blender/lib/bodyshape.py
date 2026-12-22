@@ -196,11 +196,14 @@ def _torso_specs(base, sk):
 
     # Head base + head rings (IDENTICAL in both bases, ZERO shape key effect, all z > 1.44)
     # Friendly chunky toy head: ~0.25 m wide (rx=0.125), ~0.26 m deep (ry=0.130), ~0.29 m tall (1.45..1.74)
+    # P12: the jaw and chin taper (rings 1.460-1.542 narrower) so the head reads as a soft egg
+    # rather than a box. Same rings and vertex count, all inside the old outline: hair,
+    # hats and the face patches (ray-cast onto the skin below) still fit.
     head_specs = [
         (1.445, 0.056, 0.056, 0.004, 0.00, 0.000, 0.000, "neck", [("Neck", 0.35), ("Head", 0.65)], "skin_01"),
-        (1.460, 0.092, 0.098, 0.000, 0.12, 0.006, 0.000, "head", [("Head", 1.0)], "skin_01"),
-        (1.495, 0.114, 0.120, 0.000, 0.25, 0.004, 0.004, "head", [("Head", 1.0)], "skin_01"),
-        (1.542, 0.123, 0.128, 0.002, 0.32, 0.002, 0.006, "head", [("Head", 1.0)], "skin_01"),
+        (1.460, 0.072, 0.088, 0.000, 0.12, 0.008, 0.000, "head", [("Head", 1.0)], "skin_01"),
+        (1.495, 0.101, 0.115, 0.000, 0.25, 0.004, 0.004, "head", [("Head", 1.0)], "skin_01"),
+        (1.542, 0.119, 0.127, 0.002, 0.32, 0.002, 0.006, "head", [("Head", 1.0)], "skin_01"),
         (1.595, 0.125, 0.130, 0.004, 0.35, 0.000, 0.008, "head", [("Head", 1.0)], "skin_01"),
         (1.652, 0.118, 0.124, 0.005, 0.28, 0.000, 0.006, "head", [("Head", 1.0)], "skin_01"),
         (1.702, 0.094, 0.100, 0.006, 0.10, 0.000, 0.002, "head", [("Head", 1.0)], "skin_01"),

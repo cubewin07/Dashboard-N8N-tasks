@@ -30,6 +30,13 @@
   --status-idle-soft: #f0eeea;
 
   --shadow-soft: 0 1px 2px rgb(28 27 25 / 0.04), 0 8px 24px -12px rgb(28 27 25 / 0.12);
+  --shadow-lift: 0 2px 4px rgb(28 27 25 / 0.05), 0 14px 32px -14px rgb(28 27 25 / 0.2);
+
+  /* P12-T04 motion tokens: one set of timings for the whole 2D app. */
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+  --dur-slow: 340ms;
+  --stagger-step: 38ms;
 }
 
 .dark {
@@ -49,6 +56,7 @@
   --status-done-soft: #12301c;
   --status-idle-soft: #262521;
   --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.5);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.35), 0 14px 32px -14px rgb(0 0 0 / 0.65);
 }
 
 @theme inline {
@@ -80,6 +88,14 @@
 
   --radius-card: 14px;
   --shadow-soft: var(--shadow-soft);
+  --shadow-lift: var(--shadow-lift);
+
+  /* P12-T04: `ease-out-expo` etc. become Tailwind utilities. */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-in-quart: cubic-bezier(0.5, 0, 0.75, 0);
+  /* A damped spring (ζ≈0.6): ~9 % overshoot, settled by 85 %. For small things that "land". */
+  --ease-spring: linear(0, 0.138 5%, 0.419 10%, 0.699 15%, 0.911 20%, 1.036 25%, 1.088 30%, 1.092 35%, 1.071 40%, 1.043 45%, 1.019 50%, 1.003 55%, 0.994 60%, 0.991 65%, 0.994 75%, 0.999 85%, 1);
 }
 
 @layer base {
@@ -120,31 +136,145 @@
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
-@keyframes slide-in-right {
-  from { opacity: 0.6; transform: translateX(24px); }
-  to { opacity: 1; transform: none; }
-}
 @keyframes fade-out {
   from { opacity: 1; }
   to { opacity: 0; }
 }
+/* Sheets: a short, weighted slide from the right edge (phones: from fully off-screen). */
+@keyframes slide-in-right {
+  from { opacity: 0; transform: translate3d(48px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}
 @keyframes slide-out-right {
   from { opacity: 1; transform: none; }
-  to { opacity: 0.6; transform: translateX(24px); }
+  to { opacity: 0; transform: translate3d(48px, 0, 0); }
 }
-.animate-slide-in-right { animation: slide-in-right 200ms ease-out both; }
-.animate-slide-out-right { animation: slide-out-right 160ms ease-in both; }
-.animate-fade-out { animation: fade-out 140ms ease-in both; }
+@keyframes sheet-in-phone {
+  from { transform: translate3d(100%, 0, 0); }
+  to { transform: none; }
+}
+@keyframes sheet-out-phone {
+  from { transform: none; }
+  to { transform: translate3d(100%, 0, 0); }
+}
+/* Dialogs and popovers grow out of where they come from. Tailwind's -translate-* uses the
+   separate `translate` property, so these transforms never fight the centring. */
+@keyframes dialog-in {
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes dialog-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(0.98); }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.96) translate3d(0, -2px, 0); }
+  to { opacity: 1; transform: none; }
+}
+/* Lists and cards rise into place one after another. */
+@keyframes rise-in {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+/* A count that changes gives one small bounce. */
+@keyframes bump {
+  0% { transform: scale(0.6); }
+  100% { transform: none; }
+}
+@keyframes shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+@keyframes drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(2%, -3%, 0) scale(1.06); }
+}
+
+.animate-fade-in { animation: fade-in var(--dur-base) var(--ease-out-quart) both; }
+.animate-fade-out { animation: fade-out var(--dur-fast) var(--ease-in-quart) both; }
+.animate-slide-in-right { animation: slide-in-right var(--dur-slow) var(--ease-out-expo) both; }
+.animate-slide-out-right { animation: slide-out-right 180ms var(--ease-in-quart) both; }
+@media (max-width: 639.98px) {
+  .animate-slide-in-right { animation: sheet-in-phone 380ms var(--ease-out-expo) both; }
+  .animate-slide-out-right { animation: sheet-out-phone 220ms var(--ease-in-quart) both; }
+}
+.animate-dialog-in { animation: dialog-in var(--dur-base) var(--ease-out-expo) both; }
+.animate-dialog-out { animation: dialog-out var(--dur-fast) var(--ease-in-quart) both; }
+.animate-pop-in {
+  transform-origin: var(--radix-popper-transform-origin, top center);
+  animation: pop-in 180ms var(--ease-out-expo) both;
+}
+.animate-rise-in { animation: rise-in var(--dur-slow) var(--ease-out-expo) both; }
+.animate-bump { animation: bump 420ms var(--ease-spring) both; }
 .animate-pulse-dot { animation: pulse-dot 1.6s ease-out infinite; }
-.animate-fade-in { animation: fade-in 180ms ease-out both; }
+
+/* Children of .stagger-in rise one after another; anything past the tenth arrives with the tenth. */
+.stagger-in > * { animation: rise-in var(--dur-slow) var(--ease-out-expo) both; animation-delay: calc(var(--stagger-step) * 10); }
+.stagger-in > :nth-child(1) { animation-delay: 0ms; }
+.stagger-in > :nth-child(2) { animation-delay: calc(var(--stagger-step) * 1); }
+.stagger-in > :nth-child(3) { animation-delay: calc(var(--stagger-step) * 2); }
+.stagger-in > :nth-child(4) { animation-delay: calc(var(--stagger-step) * 3); }
+.stagger-in > :nth-child(5) { animation-delay: calc(var(--stagger-step) * 4); }
+.stagger-in > :nth-child(6) { animation-delay: calc(var(--stagger-step) * 5); }
+.stagger-in > :nth-child(7) { animation-delay: calc(var(--stagger-step) * 6); }
+.stagger-in > :nth-child(8) { animation-delay: calc(var(--stagger-step) * 7); }
+.stagger-in > :nth-child(9) { animation-delay: calc(var(--stagger-step) * 8); }
+
+/* A resolved card holds its final state, then fades out in place (duration set inline). */
+@keyframes leave {
+  0%, 62% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.98); }
+}
+.animate-leave,
+.stagger-in > .animate-leave { animation: leave 1500ms var(--ease-in-quart) both; animation-delay: 0ms; }
+
+/* Loading placeholders: a soft light sweep instead of a blink. */
+.skeleton-shimmer { position: relative; overflow: hidden; isolation: isolate; }
+.skeleton-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 65%, transparent), transparent);
+  animation: shimmer 1.5s var(--ease-out-quart) infinite;
+}
+
+/* Login backdrop: two slow tinted glows. Purely decorative. */
+.login-glow {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(64px);
+  opacity: 0.9;
+  pointer-events: none;
+  animation: drift 18s ease-in-out infinite;
+}
+
 .striped-offline {
   background-image: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--status-idle) 18%, transparent) 6px 8px);
 }
 
+/* The OS setting, or the in-app "Giảm chuyển động" choice (mirrored onto <html> by Providers). */
+/* With motion reduced a resolved card simply stays put until it is removed. */
+:root[data-reduce-motion] .animate-leave { animation-name: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .animate-leave { animation-name: none !important; }
+}
+:root[data-reduce-motion] *,
+:root[data-reduce-motion] *::before,
+:root[data-reduce-motion] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  animation-delay: 0ms !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0ms !important;
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    /* P12-T04: staggered entrances must not hide content for their delay either. */
+    animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
   }
 }

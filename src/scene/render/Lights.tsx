@@ -5,7 +5,8 @@ import { SCENE_PALETTE } from './palette'
 import { initShadowLight, requestShadowUpdate } from './shadowCache'
 
 /** Noon values; `DayNight` scales and tints from these. */
-export const LIGHT_BASE = { hemi: 0.8, sun: 1.25, env: 0.35 } as const
+// P12: less flat fill, more sun, so forms read (tone mapping rolls off the highlights).
+export const LIGHT_BASE = { hemi: 0.62, sun: 1.75, env: 0.42 } as const
 
 /**
  * The scene's two lights, for `DayNight` to tint imperatively (P05-T12).

@@ -2,9 +2,8 @@ import { createHashRouter, Navigate, Outlet } from 'react-router-dom'
 import { LoginPage } from '@/features/login/LoginPage'
 import { AppLayout } from './AppLayout'
 import { AuthGuard } from './auth'
-import { authPort } from './authRegistry'
-import { can } from './roles'
 import { LEGACY_REDIRECTS } from './legacyRedirects'
+import { AdminRoute, OfficeRoute } from './gatedRoutes'
 import { RouteError } from './RouteError'
 import { RoleGuard, UnknownRoute } from './RoleGuard'
 
@@ -28,16 +27,7 @@ export const router = createHashRouter([
     ),
     errorElement: <RouteError />,
     children: [
-      {
-        // Lazy so a stylist session never downloads the 3D office chunk.
-        path: '/',
-        lazy: async () => {
-          // Router lazy() runs before any guard: check the role here so a stylist fetches nothing.
-          if (!can(authPort.session()?.role, 'office')) return { Component: UnknownRoute }
-          return { Component: (await import('@/features/office/OfficePage')).OfficePage }
-        },
-        errorElement: <RouteError />,
-      },
+      { path: '/', element: <OfficeRoute />, errorElement: <RouteError /> },
       {
         path: '/org',
         lazy: async () => ({
@@ -62,15 +52,8 @@ export const router = createHashRouter([
           Component: (await import('@/features/wardrobe/WardrobePage')).WardrobePage,
         }),
       },
-      {
-        // Quản trị (P10, R1): boss only. Checked before the chunk loads, like the office.
-        path: '/admin',
-        lazy: async () => {
-          if (!can(authPort.session()?.role, 'admin')) return { Component: UnknownRoute }
-          return { Component: (await import('@/features/admin/AdminPage')).AdminPage }
-        },
-        errorElement: <RouteError />,
-      },
+      // Quản trị (P10, R1): boss only.
+      { path: '/admin', element: <AdminRoute />, errorElement: <RouteError /> },
       {
         path: '/settings',
         lazy: async () => ({

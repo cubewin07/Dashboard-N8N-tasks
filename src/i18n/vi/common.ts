@@ -6,6 +6,7 @@ export const common = {
     errorTitle: 'Chưa kết nối được máy chủ',
     errorBody: 'Kiểm tra mạng rồi thử lại nhé.',
   },
+  loadingPage: 'Đang mở trang…',
   nav: {
     skipToMain: 'Bỏ qua, đến nội dung chính',
     office: 'Văn phòng',

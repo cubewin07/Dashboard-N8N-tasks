@@ -55,7 +55,7 @@ export function ActivityTicker() {
       </div>
 
       {expanded && (
-        <div className="mt-2 space-y-1.5 border-t border-border pt-2">
+        <div className="mt-2 animate-fade-in space-y-1.5 border-t border-border pt-2">
           {recent.map(({ parts, sentence }) => (
             <div
               key={parts.eventId}

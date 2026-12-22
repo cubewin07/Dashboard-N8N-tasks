@@ -12,7 +12,7 @@ export const TooltipContent = forwardRef<ElementRef<typeof TooltipPrimitive.Cont
       <TooltipPrimitive.Content
         ref={ref}
         sideOffset={sideOffset}
-        className={cn('z-50 max-w-xs rounded-lg bg-foreground px-2.5 py-1.5 text-xs text-background shadow-[var(--shadow-soft)] animate-fade-in', className)}
+        className={cn('z-50 max-w-xs rounded-lg bg-foreground px-2.5 py-1.5 text-xs text-background shadow-[var(--shadow-soft)] animate-pop-in', className)}
         {...props}
       />
     </TooltipPrimitive.Portal>
