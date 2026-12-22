@@ -27,6 +27,14 @@ export const LOCOMOTION = {
   snapDistance: 1.2,
   /** Facing spring smooth time (s). */
   yawSmoothTime: 0.1,
+  /**
+   * P12-T14: facing smooth time (s) for a person turning on the spot. The director
+   * turns at up to 13 rad/s; people standing take about 0.6 s for half a turn, and
+   * their feet step through it (the renderer's turn steps).
+   */
+  yawSmoothTimeStanding: 0.17,
+  /** Ground speed (m/s) range over which the standing turn gives way to the walking one. */
+  standingTurnSpeed: [0.1, 0.6] as const,
   /** Rate (1/s) the measured ground speed is smoothed with. */
   speedRate: 14,
   /** Rate (1/s) the forward acceleration is smoothed with. */
@@ -277,7 +285,12 @@ export function stepLocomotion(
     }
   }
   const unwrapped = s.yaw + shortestArc(s.yaw, targetYaw)
-  s.yaw = smoothDamp(s.yaw, unwrapped, s.yawVel, LOCOMOTION.yawSmoothTime, dt, tmpV)
+  const standing =
+    t.seated || t.riding || motion === 0
+      ? 0
+      : 1 - smoothstep(LOCOMOTION.standingTurnSpeed[0], LOCOMOTION.standingTurnSpeed[1], s.speed)
+  const yawTime = LOCOMOTION.yawSmoothTime + (LOCOMOTION.yawSmoothTimeStanding - LOCOMOTION.yawSmoothTime) * standing
+  s.yaw = smoothDamp(s.yaw, unwrapped, s.yawVel, yawTime, dt, tmpV)
   s.yawVel = tmpV.v
   if (Math.abs(s.yaw - unwrapped) < LOCOMOTION.rest.angle && Math.abs(s.yawVel) < LOCOMOTION.rest.angularSpeed) {
     s.yaw = unwrapped

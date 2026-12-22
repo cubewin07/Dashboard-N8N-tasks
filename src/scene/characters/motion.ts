@@ -286,3 +286,51 @@ export function stepFidget(
   state.left = durationOf(pick)
   return pick
 }
+
+/**
+ * P12-T14 turn steps. A person turning on the spot steps round instead of
+ * pivoting on glued feet: the walk cycle is blended in, in place, by how fast
+ * the body turns. Renderer only (the director just sets a heading).
+ */
+export const TURN_STEP_BASES: ReadonlySet<string> = new Set([
+  'idle',
+  'elevator_wait',
+  'stand_talk_a',
+  'stand_talk_b',
+  'listen',
+  'think',
+])
+/** Below this turn rate (rad/s) the feet stay put (a glance, a small correction). */
+export const TURN_STEP_FROM = 0.9
+/** At this turn rate (rad/s) the steps are at full weight. */
+export const TURN_STEP_FULL = 3.2
+/** Most the walk cycle may weigh against the standing pose (1 = half and half; 0.6 = short shuffling steps). */
+export const TURN_STEP_MAX = 0.6
+/** Steps start quickly and settle a little slower (1/s). */
+export const TURN_STEP_RISE = 12
+export const TURN_STEP_FALL = 5
+/** Stepping cadence while turning, relative to the walk clip. */
+export const TURN_STEP_TIME_SCALE = 1.3
+
+/**
+ * Weight of the turn steps this frame, eased from `current`. `baseClip` is the
+ * pose being played ('holding' when something is in the hands); 0 when paused,
+ * under reduced motion or in any other pose.
+ */
+export function stepTurnWeight(
+  current: number,
+  turnRate: number,
+  baseClip: string,
+  dt: number,
+  motion: number,
+): number {
+  if (motion === 0) return 0
+  if (dt <= 0) return current
+  const eligible = TURN_STEP_BASES.has(baseClip)
+  const rate = Math.abs(turnRate)
+  const t = eligible ? Math.min(1, Math.max(0, (rate - TURN_STEP_FROM) / (TURN_STEP_FULL - TURN_STEP_FROM))) : 0
+  const target = t * t * (3 - 2 * t) * TURN_STEP_MAX * motion
+  const k = 1 - Math.exp(-(target > current ? TURN_STEP_RISE : TURN_STEP_FALL) * dt)
+  const next = current + (target - current) * k
+  return next < 1e-3 && target === 0 ? 0 : next
+}

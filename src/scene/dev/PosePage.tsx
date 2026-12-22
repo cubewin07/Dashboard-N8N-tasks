@@ -99,7 +99,7 @@ function idleTiles(z0: number): Tile[] {
   })
 }
 
-function Gallery({ tiles, full }: { tiles: Tile[]; full: boolean }) {
+function Gallery({ tiles, full, spin = false }: { tiles: Tile[]; full: boolean; spin?: boolean }) {
   const rootRef = useRef<THREE.Group>(null)
   const peopleRef = useRef<PersonVisualSystem | null>(null)
   const indicatorsRef = useRef<PersonIndicators | null>(null)
@@ -132,6 +132,19 @@ function Gallery({ tiles, full }: { tiles: Tile[]; full: boolean }) {
     if (peopleRef.current instanceof CharacterPeople) peopleRef.current.setCamera(frame.camera)
     tiles.forEach((tile) => {
       const input = tile.input
+      if (spin && tiles.length === 1) {
+        // `?spin=1` (P12-T14): half a turn on the spot every 2.4 s, at the pace the
+        // office turns people, so the turn steps can be judged.
+        const period = 2.4
+        const turn = 0.65
+        const k = Math.floor(t / period)
+        const u = Math.min(1, (t - k * period) / turn)
+        const from = k % 2 === 0 ? 0 : Math.PI * 0.9
+        const to = k % 2 === 0 ? Math.PI * 0.9 : 0
+        input.yaw = from + (to - from) * u * u * (3 - 2 * u)
+        input.turnRate = u < 1 ? ((to - from) * 6 * u * (1 - u)) / turn : 0
+        return
+      }
       if (input.speed01 === 0) return
       if (tiles.length === 1) {
         // Focused walker: a steady 1.2 m/s circle, so the gait can be judged.
@@ -178,7 +191,8 @@ function Gallery({ tiles, full }: { tiles: Tile[]; full: boolean }) {
  * ask for, with status rings, icons and badges, and (P05-T10) every idle
  * option with its pose and emote. `?gallery=idle` (where
  * `#/office?debug=idle` forwards) shows only the idle options. `?full=1`
- * draws the real characters (P12) instead of the capsules, for close-up QA.
+ * draws the real characters (P12) instead of the capsules, for close-up QA;
+ * with `?focus=<pose>&spin=1` the focused person turns on the spot (P12-T14).
  */
 export function PosePage() {
   const [params] = useSearchParams()
@@ -200,6 +214,7 @@ export function PosePage() {
     return { ...tile, input, caption: tile.input.pose }
   }, [tiles, params])
   const side = params.get('side') === '1'
+  const spin = params.get('spin') === '1'
   const target: [number, number, number] = focus ? [focus.x, 0.82, focus.z] : [0, 0.6, 0]
   const camPos: [number, number, number] = focus
     ? side
@@ -220,7 +235,7 @@ export function PosePage() {
           <planeGeometry args={[60, 60]} />
           <meshStandardMaterial color={SCENE_PALETTE.people.labelOutline} roughness={1} />
         </mesh>
-        <Gallery tiles={focus ? [focus] : tiles} full={full} />
+        <Gallery tiles={focus ? [focus] : tiles} full={full} spin={spin} />
         <OrbitControls makeDefault target={target} />
       </Canvas>
     </div>
