@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { smoothCreaseNormals } from '../smoothNormals'
+import { smoothCornerValues, smoothCreaseNormals, smoothVertexShade } from '../smoothNormals'
 
 /** Two quads hinged on the x axis, split per face like the Blender exports. */
 function hinge(angleDeg: number): THREE.BufferGeometry {
@@ -53,5 +53,38 @@ describe('smoothCreaseNormals', () => {
   it('does nothing without positions or normals', () => {
     const g = new THREE.BufferGeometry()
     expect(() => smoothCreaseNormals(g)).not.toThrow()
+  })
+})
+
+describe('P12-T13 smoothCornerValues / smoothVertexShade', () => {
+  it('blends values across a soft edge and keeps them apart across a hard one', () => {
+    // Corners 0..5 belong to face 1, 6..11 to face 2; the hinge shares x = 0..1 at y = 0.
+    const values = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1]
+    const soft = smoothCornerValues(hinge(20), values, 50)
+    // Corner 0 sits on the hinge: it sees both faces, so it lands between 0 and 1.
+    expect(soft[0]).toBeGreaterThan(0.2)
+    expect(soft[0]).toBeLessThan(0.8)
+    // Corner 4 (1,-1,0) is only on face 1 and keeps its value.
+    expect(soft[4]).toBe(0)
+    const hard = smoothCornerValues(hinge(80), values, 50)
+    expect(hard[0]).toBe(0)
+    expect(hard[6]).toBe(1)
+  })
+
+  it('smooths only the shade channel of a tint mask', () => {
+    const g = hinge(20)
+    const n = g.getAttribute('position').count
+    const rgba = new Float32Array(n * 4)
+    for (let i = 0; i < n; i += 1) {
+      rgba.set([i < 6 ? 1 : 0, i < 6 ? 0 : 1, 0, i < 6 ? 0.7 : 1], i * 4)
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(rgba, 4))
+    smoothVertexShade(g, 50)
+    const c = g.getAttribute('color')
+    expect(c.getW(0)).toBeGreaterThan(0.7)
+    expect(c.getW(0)).toBeLessThan(1)
+    // The tint mask is untouched.
+    expect(c.getX(0)).toBe(1)
+    expect(c.getY(6)).toBe(1)
   })
 })

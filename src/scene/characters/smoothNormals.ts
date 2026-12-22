@@ -9,62 +9,35 @@ import * as THREE from 'three'
 export const CHARACTER_CREASE_DEG = 66
 
 /**
- * Replace a flat-shaded geometry's normals with crease-aware smooth normals, in
- * place. The meshes come from Blender with split normals (one vertex per face
- * corner) so every facet reads; on people at close range that looks crude.
- * Vertices are grouped by position (not by index, so UV and colour seams stay
- * split), and each corner averages the area-weighted normals of the faces
- * around that position that lie within `creaseDeg` of its own face.
- *
- * Pure geometry, no allocation per vertex beyond the typed arrays: runs once
- * per part when a character is assembled.
+ * Hair and beards are lumpy shells whose neighbouring faces often meet at 70–85°;
+ * at the general angle they read as faceted helmets. The fold where the outer and
+ * inner walls meet (the hairline, ~180°) stays crisp.
  */
-export function smoothCreaseNormals(
-  geometry: THREE.BufferGeometry,
-  creaseDeg: number = CHARACTER_CREASE_DEG,
-): void {
+export const HAIR_CREASE_DEG = 88
+
+interface CornerTopology {
+  count: number
+  triCount: number
+  corner: (i: number) => number
+  /** Area-weighted face normals (cross product, 2 × area). */
+  faceN: Float32Array
+  faceUnit: Float32Array
+  groupOf: Int32Array
+  /** CSR offsets into `faceList`, per position group. */
+  faceCount: Int32Array
+  faceList: Int32Array
+  cornerFace: Int32Array
+}
+
+/**
+ * Number the distinct positions of a geometry: vertices that sit at the same
+ * place (snapped to a 2^17 grid over the bounding box, ~0.02 mm on a 2 m part)
+ * get the same group, whatever their UVs, colours or normals.
+ */
+export function positionGroups(geometry: THREE.BufferGeometry): { groupOf: Int32Array; groups: number } {
   const pos = geometry.getAttribute('position')
-  const normal = geometry.getAttribute('normal')
-  if (!pos || !normal) return
   const count = pos.count
-  const index = geometry.getIndex()
-  const triCount = index ? index.count / 3 : count / 3
-  if (triCount < 1) return
-
-  const corner = (i: number): number => (index ? index.getX(i) : i)
-
-  // Face normals (unnormalised cross product = 2 × area, i.e. area-weighted).
-  const faceN = new Float32Array(triCount * 3)
-  const faceUnit = new Float32Array(triCount * 3)
-  for (let t = 0; t < triCount; t += 1) {
-    const a = corner(t * 3)
-    const b = corner(t * 3 + 1)
-    const c = corner(t * 3 + 2)
-    const ax = pos.getX(a)
-    const ay = pos.getY(a)
-    const az = pos.getZ(a)
-    const e1x = pos.getX(b) - ax
-    const e1y = pos.getY(b) - ay
-    const e1z = pos.getZ(b) - az
-    const e2x = pos.getX(c) - ax
-    const e2y = pos.getY(c) - ay
-    const e2z = pos.getZ(c) - az
-    const nx = e1y * e2z - e1z * e2y
-    const ny = e1z * e2x - e1x * e2z
-    const nz = e1x * e2y - e1y * e2x
-    faceN[t * 3] = nx
-    faceN[t * 3 + 1] = ny
-    faceN[t * 3 + 2] = nz
-    const len = Math.hypot(nx, ny, nz)
-    if (len > 1e-12) {
-      faceUnit[t * 3] = nx / len
-      faceUnit[t * 3 + 1] = ny / len
-      faceUnit[t * 3 + 2] = nz / len
-    }
-  }
-
-  // Group vertices that sit at the same place: snap to a 2^17 grid over the bounding
-  // box (~0.02 mm on a 2 m part) and pack the three cells into one exact number key.
+  // Pack the three grid cells into one exact number key.
   let minX = Infinity
   let minY = Infinity
   let minZ = Infinity
@@ -100,13 +73,61 @@ export function smoothCreaseNormals(
     groupOf[i] = g
   }
   const groups = keyToGroup.size
+  return { groupOf, groups }
+}
+
+/**
+ * Faces around every position. Vertices are grouped by where they sit, not by
+ * index, so UV and colour seams stay split while their neighbours are still found.
+ */
+function cornerTopology(geometry: THREE.BufferGeometry): CornerTopology | null {
+  const pos = geometry.getAttribute('position')
+  if (!pos) return null
+  const count = pos.count
+  const index = geometry.getIndex()
+  const triCount = index ? index.count / 3 : count / 3
+  if (triCount < 1) return null
+
+  const corner = (i: number): number => (index ? index.getX(i) : i)
+
+  // Face normals (unnormalised cross product = 2 × area, i.e. area-weighted).
+  const faceN = new Float32Array(triCount * 3)
+  const faceUnit = new Float32Array(triCount * 3)
+  for (let t = 0; t < triCount; t += 1) {
+    const a = corner(t * 3)
+    const b = corner(t * 3 + 1)
+    const c = corner(t * 3 + 2)
+    const ax = pos.getX(a)
+    const ay = pos.getY(a)
+    const az = pos.getZ(a)
+    const e1x = pos.getX(b) - ax
+    const e1y = pos.getY(b) - ay
+    const e1z = pos.getZ(b) - az
+    const e2x = pos.getX(c) - ax
+    const e2y = pos.getY(c) - ay
+    const e2z = pos.getZ(c) - az
+    const nx = e1y * e2z - e1z * e2y
+    const ny = e1z * e2x - e1x * e2z
+    const nz = e1x * e2y - e1y * e2x
+    faceN[t * 3] = nx
+    faceN[t * 3 + 1] = ny
+    faceN[t * 3 + 2] = nz
+    const len = Math.hypot(nx, ny, nz)
+    if (len > 1e-12) {
+      faceUnit[t * 3] = nx / len
+      faceUnit[t * 3 + 1] = ny / len
+      faceUnit[t * 3 + 2] = nz / len
+    }
+  }
+
+  const { groupOf, groups } = positionGroups(geometry)
 
   // Faces touching each group (CSR layout), and the face each corner belongs to.
   const faceCount = new Int32Array(groups + 1)
   const cornerFace = new Int32Array(count).fill(-1)
   for (let t = 0; t < triCount; t += 1) {
-    for (let k = 0; k < 3; k += 1) {
-      const v = corner(t * 3 + k)
+    for (let j = 0; j < 3; j += 1) {
+      const v = corner(t * 3 + j)
       faceCount[groupOf[v]! + 1]! += 1
       if (cornerFace[v] === -1) cornerFace[v] = t
     }
@@ -115,12 +136,34 @@ export function smoothCreaseNormals(
   const faceList = new Int32Array(faceCount[groups]!)
   const fill = faceCount.slice(0, groups)
   for (let t = 0; t < triCount; t += 1) {
-    for (let k = 0; k < 3; k += 1) {
-      const g = groupOf[corner(t * 3 + k)]!
+    for (let j = 0; j < 3; j += 1) {
+      const g = groupOf[corner(t * 3 + j)]!
       faceList[fill[g]!] = t
       fill[g]! += 1
     }
   }
+  return { count, triCount, corner, faceN, faceUnit, groupOf, faceCount, faceList, cornerFace }
+}
+
+/**
+ * Replace a flat-shaded geometry's normals with crease-aware smooth normals, in
+ * place. The meshes come from Blender with split normals (one vertex per face
+ * corner) so every facet reads; on people at close range that looks crude.
+ * Each corner averages the area-weighted normals of the faces around its
+ * position that lie within `creaseDeg` of its own face.
+ *
+ * Pure geometry, no allocation per vertex beyond the typed arrays: runs once
+ * per part when a character is assembled.
+ */
+export function smoothCreaseNormals(
+  geometry: THREE.BufferGeometry,
+  creaseDeg: number = CHARACTER_CREASE_DEG,
+): void {
+  const normal = geometry.getAttribute('normal')
+  if (!normal) return
+  const topo = cornerTopology(geometry)
+  if (!topo) return
+  const { count, faceN, faceUnit, groupOf, faceCount, faceList, cornerFace } = topo
 
   const cosCrease = Math.cos((creaseDeg * Math.PI) / 180)
   const out = new Float32Array(count * 3)
@@ -158,16 +201,87 @@ export function smoothCreaseNormals(
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(out, 3))
 }
 
+/**
+ * P12-T13: blend a per-vertex value across the faces around each position, the
+ * same way normals are smoothed: faces within `creaseDeg` of the corner's own
+ * face count, weighted by area. Assets paint one shade per face (and hair one
+ * palette cell per face), which reads as flat panels however soft the normals
+ * are; blended, the same values become gradients. Returns a new array.
+ */
+export function smoothCornerValues(
+  geometry: THREE.BufferGeometry,
+  values: ArrayLike<number>,
+  creaseDeg: number = CHARACTER_CREASE_DEG,
+): Float32Array {
+  const topo = cornerTopology(geometry)
+  const out = Float32Array.from(values)
+  if (!topo) return out
+  const { count, corner, faceN, faceUnit, groupOf, faceCount, faceList, cornerFace } = topo
+  const cosCrease = Math.cos((creaseDeg * Math.PI) / 180)
+  for (let i = 0; i < count; i += 1) {
+    const own = cornerFace[i]!
+    if (own < 0) continue
+    const g = groupOf[i]!
+    const ox = faceUnit[own * 3]!
+    const oy = faceUnit[own * 3 + 1]!
+    const oz = faceUnit[own * 3 + 2]!
+    let sum = 0
+    let wsum = 0
+    for (let j = faceCount[g]!; j < faceCount[g + 1]!; j += 1) {
+      const f = faceList[j]!
+      const dot = ox * faceUnit[f * 3]! + oy * faceUnit[f * 3 + 1]! + oz * faceUnit[f * 3 + 2]!
+      if (dot < cosCrease) continue
+      // The corner of face f that sits at this position.
+      let v = corner(f * 3)
+      if (groupOf[v] !== g) v = corner(f * 3 + 1)
+      if (groupOf[v] !== g) v = corner(f * 3 + 2)
+      const w = Math.hypot(faceN[f * 3]!, faceN[f * 3 + 1]!, faceN[f * 3 + 2]!)
+      sum += values[v]! * w
+      wsum += w
+    }
+    if (wsum > 1e-12) out[i] = sum / wsum
+  }
+  return out
+}
+
+/**
+ * P12-T13: blend the painted shade (`COLOR_0` alpha) of a wardrobe part across
+ * soft edges, in place. The tint mask (rgb) is left alone so colour regions stay sharp.
+ */
+export function smoothVertexShade(
+  geometry: THREE.BufferGeometry,
+  creaseDeg: number = CHARACTER_CREASE_DEG,
+): void {
+  const color = geometry.getAttribute('color')
+  if (!color || color.itemSize < 4) return
+  const n = color.count
+  const shade = new Float32Array(n)
+  for (let i = 0; i < n; i += 1) shade[i] = color.getW(i)
+  const soft = smoothCornerValues(geometry, shade, creaseDeg)
+  const arr = new Float32Array(n * 4)
+  for (let i = 0; i < n; i += 1) {
+    arr[i * 4] = color.getX(i)
+    arr[i * 4 + 1] = color.getY(i)
+    arr[i * 4 + 2] = color.getZ(i)
+    arr[i * 4 + 3] = soft[i]!
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(arr, 4))
+}
+
 const smoothed = new WeakSet<THREE.BufferGeometry>()
 
 /**
- * `smoothCreaseNormals` once per loaded source geometry. Parts are cached and
+ * `smoothCreaseNormals` and `smoothVertexShade` once per loaded source geometry. Parts are cached and
  * shared by every character that wears them, so smoothing the source (before the
  * per-person shape bake, which adds its normal deltas on top) costs one pass per
  * asset instead of one per assembly.
  */
-export function ensureSmoothNormals(geometry: THREE.BufferGeometry): void {
+export function ensureSmoothNormals(
+  geometry: THREE.BufferGeometry,
+  creaseDeg: number = CHARACTER_CREASE_DEG,
+): void {
   if (smoothed.has(geometry)) return
-  smoothCreaseNormals(geometry)
+  smoothCreaseNormals(geometry, creaseDeg)
+  smoothVertexShade(geometry, creaseDeg)
   smoothed.add(geometry)
 }

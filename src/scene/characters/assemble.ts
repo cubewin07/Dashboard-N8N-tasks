@@ -10,7 +10,8 @@ import {
   type FaceAtlasConfig,
   type FaceRegions,
 } from './faceAnim'
-import { ensureSmoothNormals } from './smoothNormals'
+import { CHARACTER_CREASE_DEG, ensureSmoothNormals, HAIR_CREASE_DEG, smoothCornerValues } from './smoothNormals'
+import { tessellatedPart } from './tessellate'
 
 export const SHAPE_KEYS = [
   'Heavy',
@@ -978,6 +979,8 @@ export interface WardrobePartMeta {
   hideRanges?: readonly (readonly number[])[]
   offset?: readonly number[]
   scale?: number
+  /** A worn item that clips the hair's crown (hats): the hair is the hat-cut variant. */
+  hairClip?: 'crown'
 }
 
 export interface WardrobePartInput {
@@ -1085,6 +1088,62 @@ function buildHairUvPairs(hairColor: string): ReadonlyArray<readonly [string, st
     ['hair_black', hairColor],
     ['hair_black_hi', hiKey],
   ]
+}
+
+const softHair = new WeakSet<THREE.BufferGeometry>()
+
+/**
+ * P12-T13: hair is painted with a base and a highlight palette cell per face, so
+ * the highlight reads as hard-edged panels. Once per source geometry: every face
+ * moves to the base cell and keeps how much highlight it had as `aHairHi`,
+ * blended across soft edges so the highlight fades over the surface.
+ * `applyHairHighlight` turns it back into colour for the chosen hair colour.
+ */
+export function softenHairHighlights(geometry: THREE.BufferGeometry): void {
+  if (softHair.has(geometry)) return
+  softHair.add(geometry)
+  const uv = ensureFloatUvAttribute(geometry)
+  const hi = paletteCell('hair_black_hi')
+  if (!uv || !hi) return
+  const flags = new Float32Array(uv.count)
+  for (let i = 0; i < uv.count; i += 1) {
+    const col = Math.min(PALETTE_GRID - 1, Math.max(0, Math.floor(uv.getX(i) * PALETTE_GRID)))
+    const row = Math.min(PALETTE_GRID - 1, Math.max(0, Math.floor(uv.getY(i) * PALETTE_GRID)))
+    if (col === hi.col && row === hi.row) flags[i] = 1
+  }
+  geometry.setAttribute('aHairHi', new THREE.Float32BufferAttribute(smoothCornerValues(geometry, flags, HAIR_CREASE_DEG), 1))
+  remapCellUvsInPlace(uv, 'hair_black_hi', 'hair_black')
+}
+
+/**
+ * Multiply baked hair colours towards the highlight swatch by `aHairHi`. The
+ * palette texture holds the base swatch, so the highlight is the per-channel
+ * ratio of the two swatches in linear light.
+ */
+export function applyHairHighlight(geometry: THREE.BufferGeometry, hairColor: string): void {
+  const hiAttr = geometry.getAttribute('aHairHi')
+  const color = geometry.getAttribute('color')
+  if (!hiAttr || !color || color.itemSize !== 3) return
+  const baseHex = resolveSwatchHex(hairColor)
+  const hiHex = resolveSwatchHex(SWATCH_HEX.has(`${hairColor}_hi`) ? `${hairColor}_hi` : hairColor)
+  if (!baseHex || !hiHex) return
+  const base = new THREE.Color(baseHex)
+  const high = new THREE.Color(hiHex)
+  const ratio = (h: number, b: number): number => (b > 1e-4 ? h / b : 1)
+  const rr = ratio(high.r, base.r)
+  const rg = ratio(high.g, base.g)
+  const rb = ratio(high.b, base.b)
+  for (let i = 0; i < color.count; i += 1) {
+    const w = hiAttr.getX(i)
+    if (w <= 0) continue
+    color.setXYZ(
+      i,
+      color.getX(i) * (1 + (rr - 1) * w),
+      color.getY(i) * (1 + (rg - 1) * w),
+      color.getZ(i) * (1 + (rb - 1) * w),
+    )
+  }
+  color.needsUpdate = true
 }
 
 function attachPerObjectFadeSatSync(mesh: THREE.Mesh): void {
@@ -1225,12 +1284,21 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
 
   // 2. Wardrobe & accessory parts
   const hairPairs = buildHairUvPairs(appearance.hair.color)
+  const hatWorn = activeParts.some((p) => p.meta?.hairClip === 'crown')
   const material = getSharedCharacterMaterial()
 
   for (const part of activeParts) {
     const { geometry: srcGeom, isSkinned, morphTargetDictionary } = extractPartMesh(part.asset)
-    ensureSmoothNormals(srcGeom)
+    ensureSmoothNormals(
+      srcGeom,
+      part.slot === 'hair' || part.slot === 'facial_hair' ? HAIR_CREASE_DEG : CHARACTER_CREASE_DEG,
+    )
+    if (part.slot === 'hair') softenHairHighlights(srcGeom)
     const kind = part.meta?.kind ?? (isSkinned ? 'skinned' : 'rigid')
+    // P12-T13: rigid hair is rounded by one level of curved subdivision. Not the
+    // hat-cut hair worn under a hat: it already sits close to the hat's inside.
+    const rigidSrc =
+      part.slot === 'hair' && kind === 'rigid' && !hatWorn ? tessellatedPart(srcGeom) : srcGeom
     const baseMeta = part.meta?.bases?.[base]
     const swatches: TintSwatches = {
       ...part.defaultColors,
@@ -1246,6 +1314,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
         if (part.slot === 'hair') remapCellUvsInPlace(uv, hairPairs)
         remapCellUvsInPlace(uv, skinPairs)
       }
+      if (part.slot === 'hair') applyHairHighlight(partGeom, appearance.hair.color)
       tagSurface(partGeom, surfaceForSlot(part.slot), skinCells)
       normalizeForMerge(partGeom, 0)
       toMerge.push(partGeom)
@@ -1260,18 +1329,19 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
       const shouldMerge = part.meta?.merge !== false
 
       if (shouldMerge) {
-        partGeom = mergeRigidPart(srcGeom, boneIdx, { scale, offset })
+        partGeom = mergeRigidPart(rigidSrc, boneIdx, { scale, offset })
         bakeTintColors(partGeom, swatches)
         const uv = ensureFloatUvAttribute(partGeom)
         if (uv) {
           if (part.slot === 'hair') remapCellUvsInPlace(uv, hairPairs)
           remapCellUvsInPlace(uv, skinPairs)
         }
+        if (part.slot === 'hair') applyHairHighlight(partGeom, appearance.hair.color)
         tagSurface(partGeom, surfaceForSlot(part.slot), skinCells)
         normalizeForMerge(partGeom, 0)
         toMerge.push(partGeom)
       } else {
-        partGeom = srcGeom.clone()
+        partGeom = rigidSrc.clone()
         if (scale !== 1) partGeom.scale(scale, scale, scale)
         const ox = offset?.[0] ?? 0
         const oy = offset?.[1] ?? 0
@@ -1286,6 +1356,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
           if (part.slot === 'hair') remapCellUvsInPlace(uv, hairPairs)
           remapCellUvsInPlace(uv, skinPairs)
         }
+        if (part.slot === 'hair') applyHairHighlight(partGeom, appearance.hair.color)
         tagSurface(partGeom, surfaceForSlot(part.slot), skinCells)
         normalizeForMerge(partGeom, 0)
         const vCount = partGeom.getAttribute('position').count
