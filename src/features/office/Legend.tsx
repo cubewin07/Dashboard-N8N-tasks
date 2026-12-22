@@ -106,13 +106,14 @@ export function Legend({ className }: { className?: string }) {
         <button
           type="button"
           data-legend-button
+          title={t.office.legend.button}
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+            'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
             className,
           )}
         >
           <BookOpen className="size-3.5" aria-hidden="true" />
-          <span>{t.office.legend.button}</span>
+          <span className="sr-only @2xl:not-sr-only">{t.office.legend.button}</span>
         </button>
       </SheetTrigger>
       <SheetContent data-legend className="sm:max-w-md">

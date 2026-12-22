@@ -552,10 +552,11 @@ export function OfficeCanvas() {
               className="hidden min-h-0 shrink md:flex"
             />
           </div>
-          <div className="flex flex-1 justify-center">
+          <div className="@container flex min-w-0 flex-1 justify-center">
             <CameraModeBar floorKeys={floorKeys} />
           </div>
-          <div className="hidden w-60 lg:block" aria-hidden="true" />
+          {/* The simulator panel floats here (OfficePage). */}
+          <div className="hidden w-60 shrink-0 lg:block" aria-hidden="true" />
         </div>
 
         <div className="flex items-end justify-between gap-4">

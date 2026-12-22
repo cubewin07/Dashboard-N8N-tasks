@@ -10,6 +10,13 @@ export interface CameraModeBarProps {
   floorKeys: readonly string[]
 }
 
+/**
+ * The bar shares its row with the floor picker and the simulator panel, so its labels
+ * go by the room it has (`@container` in OfficeCanvas), not by the window: short of
+ * room, only the active mode keeps its word.
+ */
+const labelClass = (active: boolean) => (active ? undefined : 'sr-only @lg:not-sr-only')
+
 export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
   const { t } = useI18n()
   const mode = useViewStore((s) => s.mode)
@@ -37,12 +44,13 @@ export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
       role="toolbar"
       aria-label={t.office.cameraModeAriaLabel}
       data-camera-mode-bar
-      className="pointer-events-auto inline-flex items-center gap-1 rounded-[12px] border border-border bg-surface/90 p-1.5 shadow-sm backdrop-blur-md"
+      className="pointer-events-auto inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[12px] border border-border bg-surface/90 p-1.5 shadow-sm backdrop-blur-md"
     >
       <button
         type="button"
         data-camera-mode="overview"
         aria-pressed={mode === 'overview'}
+        title={t.office.modeOverview}
         onClick={setOverview}
         className={cn(
           'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,scale] duration-200 ease-out-quart active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
@@ -52,13 +60,14 @@ export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
         )}
       >
         <Building2 className="size-3.5" aria-hidden="true" />
-        <span>{t.office.modeOverview}</span>
+        <span className={labelClass(mode === 'overview')}>{t.office.modeOverview}</span>
       </button>
 
       <button
         type="button"
         data-camera-mode="free"
         aria-pressed={mode === 'free'}
+        title={t.office.modeFree}
         onClick={setFree}
         className={cn(
           'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,scale] duration-200 ease-out-quart active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
@@ -68,13 +77,14 @@ export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
         )}
       >
         <Compass className="size-3.5" aria-hidden="true" />
-        <span>{t.office.modeFree}</span>
+        <span className={labelClass(mode === 'free')}>{t.office.modeFree}</span>
       </button>
 
       <button
         type="button"
         data-camera-mode="floor"
         aria-pressed={mode === 'floor' && followedId === null}
+        title={t.office.modeFloor}
         onClick={handleFloorMode}
         className={cn(
           'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,scale] duration-200 ease-out-quart active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
@@ -84,7 +94,7 @@ export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
         )}
       >
         <Layers className="size-3.5" aria-hidden="true" />
-        <span>{t.office.modeFloor}</span>
+        <span className={labelClass(mode === 'floor' && followedId === null)}>{t.office.modeFloor}</span>
       </button>
 
       <button
@@ -92,10 +102,10 @@ export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
         data-camera-mode="follow"
         aria-pressed={followedId !== null}
         disabled={followTarget === null}
-        title={followTarget === null ? t.office.followPickHint : undefined}
+        title={followTarget === null ? t.office.followPickHint : t.office.modeFollow}
         onClick={() => follow(followedId ? null : selectedId)}
         className={cn(
-          'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,scale] duration-200 ease-out-quart active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,scale] duration-200 ease-out-quart active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
           followedId !== null
             ? 'bg-primary text-primary-foreground'
             : followTarget === null
@@ -104,7 +114,7 @@ export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
         )}
       >
         <UserCheck className="size-3.5" aria-hidden="true" />
-        <span>{t.office.modeFollow}</span>
+        <span className={labelClass(followedId !== null)}>{t.office.modeFollow}</span>
       </button>
 
       <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
@@ -117,12 +127,12 @@ export function CameraModeBar({ floorKeys }: CameraModeBarProps) {
         title={t.office.dayNight.ariaLabel}
         onClick={() => setDayNight(!dayNight)}
         className={cn(
-          'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,scale] duration-200 ease-out-quart active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+          'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-[color,background-color,scale] duration-200 ease-out-quart active:scale-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
           dayNight ? 'bg-primary-soft text-primary' : 'text-foreground hover:bg-surface-muted',
         )}
       >
         <SunMoon className="size-3.5" aria-hidden="true" />
-        <span className="hidden lg:inline">{t.office.dayNight.label}</span>
+        <span className="sr-only @2xl:not-sr-only">{t.office.dayNight.label}</span>
       </button>
 
       <Legend />
