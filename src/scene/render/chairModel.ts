@@ -80,6 +80,22 @@ export function sitterTurnOf(
   return seat.heading - sim.heading
 }
 
+/** Closer than this to the seat (m), the body has finished sitting down. */
+const SETTLED = 0.02
+
+/**
+ * Somebody sits in a chair that never saw them sit down: the office was reset
+ * while paused. (Whoever is still lowering into it is not settled yet.)
+ */
+export function wasPlacedIn(
+  seat: ChairSeat,
+  sim: Pick<PersonSim, 'x' | 'z'> | null,
+  sitterTurn: number | null,
+  occupied: boolean,
+): boolean {
+  return sitterTurn !== null && !occupied && sim !== null && Math.hypot(sim.x - seat.x, sim.z - seat.z) < SETTLED
+}
+
 /** Nobody further than this from the desk place (m) can touch its chair. */
 const BODY_REACH = 1
 const body: ChairBody = { back: 0, side: 0 }

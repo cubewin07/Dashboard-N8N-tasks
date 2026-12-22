@@ -61,6 +61,20 @@ export function createChair(): ChairState {
   return { turn: 0, turnVel: 0, back: 0, backVel: 0, side: 0, sideVel: 0, occupied: false, pushes: 0 }
 }
 
+/** Puts a chair under somebody who is simply there (a reset): tucked in, at rest, facing their way. */
+export function seatChair(s: ChairState, sitterTurn: number): void {
+  s.turn = sitterTurn
+  s.back = s.side = 0
+  s.turnVel = s.backVel = s.sideVel = 0
+  s.occupied = true
+}
+
+/** A desk nobody has any more: the chair is tucked in. */
+export function tuckIn(s: ChairState): void {
+  seatChair(s, 0)
+  s.occupied = false
+}
+
 const out = { v: 0 }
 const goal: ChairBody = { back: 0, side: 0 }
 

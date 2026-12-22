@@ -7,8 +7,8 @@ import { getModelParts, type ModelPart } from './assets/modelStore'
 import { useArtLayout } from './assets/useArtLayout'
 import type { Placement } from './assets/placements'
 import { useModelsVersion } from './assets/useModels'
-import { bodyNear, chairSeats, sitterTurnOf, type ChairSeat } from './chairModel'
-import { createChair, stepChair, type ChairState } from './chairMotion'
+import { bodyNear, chairSeats, sitterTurnOf, wasPlacedIn, type ChairSeat } from './chairModel'
+import { createChair, seatChair, stepChair, tuckIn, type ChairState } from './chairMotion'
 import { peopleRuntime } from './peopleRuntime'
 import { isCutAway } from './place'
 
@@ -60,6 +60,8 @@ function ChairBatch({ parts, seats, states, activeFloorIndex, reducedMotion }: C
   const invalidate = useThree((s) => s.invalidate)
 
   useLayoutEffect(() => {
+    // Its owner left the company: nobody would ever pull it in again.
+    for (const seat of seats) if (!seat.ownerId) tuckIn(stateOf(states, seat.key))
     for (const mesh of meshes.current) {
       if (!mesh) continue
       seats.forEach((seat, i) => {
@@ -72,8 +74,9 @@ function ChairBatch({ parts, seats, states, activeFloorIndex, reducedMotion }: C
 
   useFrame((_, delta) => {
     const director = peopleRuntime.director
-    // A paused office is exactly still.
-    if (!director || peopleRuntime.moveFactor <= 0) return
+    if (!director) return
+    // A paused office is exactly still, but a reset may still put people in their seats.
+    const paused = peopleRuntime.moveFactor <= 0
     const dt = Math.min(delta, MAX_DT)
     const motion = reducedMotion ? 0 : 1
     const people = director.people()
@@ -81,9 +84,15 @@ function ChairBatch({ parts, seats, states, activeFloorIndex, reducedMotion }: C
       const seat = seats[i]!
       if (!seat.ownerId) continue
       const chair = stateOf(states, seat.key)
-      const turn = sitterTurnOf(seat, director.person(seat.ownerId))
-      const body = turn === null && motion > 0 ? bodyNear(seat, people, chair) : null
-      if (!stepChair(chair, turn, body, dt, seat.seed, motion)) continue
+      const owner = director.person(seat.ownerId)
+      const turn = sitterTurnOf(seat, owner)
+      if (paused) {
+        if (turn === null || !wasPlacedIn(seat, owner, turn, chair.occupied)) continue
+        seatChair(chair, turn)
+      } else {
+        const body = turn === null && motion > 0 ? bodyNear(seat, people, chair) : null
+        if (!stepChair(chair, turn, body, dt, seat.seed, motion)) continue
+      }
       const hidden = isCutAway(seat.placement.floorIndex, activeFloorIndex)
       for (const mesh of meshes.current) {
         if (!mesh) continue
@@ -100,7 +109,8 @@ function ChairBatch({ parts, seats, states, activeFloorIndex, reducedMotion }: C
         meshes.current[i] = el
       }}
       args={[part.geometry, getSharedMaterials()[part.kind], seats.length]}
-      castShadow={part.kind === 'palette'}
+      // The shadow map is baked and chairs move: a cast shadow would stay behind.
+      castShadow={false}
       receiveShadow
       // Chairs move after the bounds are computed, and they stand on every floor anyway.
       frustumCulled={false}

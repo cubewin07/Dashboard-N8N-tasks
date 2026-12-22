@@ -7,8 +7,8 @@ import { enrichBuildingLayout } from '../assets/floorArt'
 import { FURNITURE_MAP } from '../assets/furnitureMap'
 import { AssetManifestSchema } from '../assets/manifest'
 import { buildFurniturePlacements } from '../assets/placements'
-import { bodyNear, chairSeats, sitterTurnOf, splitChairs } from '../chairModel'
-import { CHAIR, createChair, stepChair, type ChairState } from '../chairMotion'
+import { bodyNear, chairSeats, sitterTurnOf, splitChairs, wasPlacedIn } from '../chairModel'
+import { CHAIR, createChair, seatChair, stepChair, tuckIn, type ChairState } from '../chairMotion'
 import { toWorldX, toWorldZ } from '../coords'
 
 function run(s: ChairState, turn: number | null, seconds: number, fps = 60, seed = 0.2, motion = 1) {
@@ -98,6 +98,19 @@ describe('an office chair (P13-T02)', () => {
     expect(s.side).toBeCloseTo(0, 10)
   })
 
+  it('is under somebody put in it by a reset, and tucked in once its desk is given up', () => {
+    const s = createChair()
+    run(s, 0, 0.5)
+    run(s, null, 2)
+    expect(s.back).toBeGreaterThan(0)
+    seatChair(s, 0.4)
+    expect(s).toMatchObject({ turn: 0.4, back: 0, side: 0, occupied: true })
+    expect(stepChair(s, 0.4, null, 1 / 60, 0.2, 1)).toBe(false)
+    tuckIn(s)
+    expect(s).toMatchObject({ turn: 0, back: 0, side: 0, occupied: false })
+    expect(stepChair(s, null, null, 1 / 60, 0.2, 1)).toBe(false)
+  })
+
   it('stays put under reduced motion', () => {
     const s = createChair()
     run(s, 0, 0.5)
@@ -172,5 +185,14 @@ describe('chairs in the building', () => {
     expect(sitterTurnOf(seat, { ...sim, seated: false })).toBeNull()
     expect(sitterTurnOf(seat, { ...sim, x: seat.x + 3 })).toBeNull()
     expect(sitterTurnOf(seat, null)).toBeNull()
+  })
+
+  it('tells somebody placed in a chair from somebody still sitting down', () => {
+    const seat = seats.find((s) => s.ownerId)!
+    const sim = { x: seat.x, z: seat.z }
+    expect(wasPlacedIn(seat, sim, 0, false)).toBe(true)
+    expect(wasPlacedIn(seat, sim, 0, true)).toBe(false)
+    expect(wasPlacedIn(seat, { ...sim, x: seat.x + 0.2 }, 0, false)).toBe(false)
+    expect(wasPlacedIn(seat, sim, null, false)).toBe(false)
   })
 })
