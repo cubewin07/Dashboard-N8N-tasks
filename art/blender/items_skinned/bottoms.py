@@ -392,8 +392,9 @@ def _skirt_leg_weights(
     outside each thigh (``|x| >= gap_x``) the nearer ``UpLeg`` takes ``1 - over_leg_hips``; in the gap
     between the thighs the share falls to ``1 - centre_*_hips`` split evenly over both legs (front
     and back differ so a seated skirt lies on the lap while the back stays under the seat). Around
-    the knee the near-leg share moves from ``UpLeg`` to ``Leg`` so long hems drape over bent knees.
-    At most 4 influences (Hips, near UpLeg, near Leg, far UpLeg).
+    the knee both shares move from ``UpLeg`` to ``Leg`` so long hems drape over bent knees. (P12-T22:
+    the centre used to stay on the thighs, so slightly bent knees kicked the middle of the hem up.)
+    The 4 largest influences are kept.
     """
     pivot = ctx.hip_pivot_z
     knee = ctx.knee_mid_z
@@ -417,11 +418,14 @@ def _skirt_leg_weights(
         near *= t
         far *= t
         hips = 1.0 - near - far
-        k = _smooth((knee + knee_band - co.z) / (2.0 * knee_band)) * p
+        k = _smooth((knee + knee_band - co.z) / (2.0 * knee_band))
         is_left = co.x >= 0.0
         up_n, lo_n = ("LeftUpLeg", "LeftLeg") if is_left else ("RightUpLeg", "RightLeg")
-        up_f = "RightUpLeg" if is_left else "LeftUpLeg"
-        return [("Hips", hips), (up_n, near * (1.0 - k)), (lo_n, near * k), (up_f, far)]
+        up_f, lo_f = ("RightUpLeg", "RightLeg") if is_left else ("LeftUpLeg", "LeftLeg")
+        w5 = [("Hips", hips), (up_n, near * (1.0 - k)), (lo_n, near * k), (up_f, far * (1.0 - k)), (lo_f, far * k)]
+        w4 = sorted(w5, key=lambda bw: -bw[1])[:4]
+        total = sum(v for _b, v in w4)
+        return [(b, v / total) for b, v in w4]
 
     return fn
 

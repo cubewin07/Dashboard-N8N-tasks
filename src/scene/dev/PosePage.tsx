@@ -212,7 +212,8 @@ function Gallery({ tiles, full, spin = false, alt = null, rate = 1 }: GalleryPro
  * `#/office?debug=idle` forwards) shows only the idle options. `?full=1`
  * draws the real characters (P12) instead of the capsules, for close-up QA;
  * with `?focus=<pose>&spin=1` the focused person turns on the spot (P12-T14),
- * with `&alt=<pose>` they switch to that pose and back (P12-T15); `&rate=0.25` is slow motion.
+ * with `&alt=<pose>` they switch to that pose and back (P12-T15); `&rate=0.25` is slow motion;
+ * `&who=<employee id>` dresses them as that employee.
  */
 export function PosePage() {
   const [params] = useSearchParams()
@@ -230,7 +231,8 @@ export function PosePage() {
   const focus = useMemo(() => {
     const tile = tiles.find((t) => t.input.pose === params.get('focus') && t.input.id.startsWith('pose_'))
     if (!tile) return undefined
-    const input = { ...tile.input, status: null, platformKey: null, selected: false, followed: false, opacity: 1, saturation: 1 }
+    const id = (params.get('who') as EmployeeId | null) ?? tile.input.id
+    const input = { ...tile.input, id, status: null, platformKey: null, selected: false, followed: false, opacity: 1, saturation: 1 }
     return { ...tile, input, caption: tile.input.pose }
   }, [tiles, params])
   const side = params.get('side') === '1'
