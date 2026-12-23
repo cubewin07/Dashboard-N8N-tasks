@@ -55,6 +55,13 @@ export const CHARACTER_HAIR_SHEEN = 0.16
 export const CHARACTER_SKIN_WARMTH = 0.14
 /** Diffuse multiplier at the soles; fades to 1 by the hips (ground occlusion). */
 export const CHARACTER_FOOT_SHADE = 0.72
+/**
+ * P12-T23: fingers, drawn on the mitten hand from its place in the rest pose
+ * (`art/blender/lib/rig.py`, the same for both bodies): metres from the wrist
+ * along the hand, and across it from the middle finger's inner side.
+ */
+export const HAND_WRIST = [0.5227, 0.9973] as const
+export const HAND_FINGERS_FROM_M = 0.05
 
 /** Base surface for a wardrobe slot; skin-coloured vertices are found by palette cell. */
 export function surfaceForSlot(slot: string): CharSurface {
@@ -193,6 +200,7 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           'varying float vSat;',
           'flat varying float vSurf;',
           'varying float vCharH;',
+          'varying vec2 vHand;',
         ].join('\n'),
       )
       .replace(
@@ -204,6 +212,8 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           'vSat = aSat;',
           'vSurf = aSurf;',
           'vCharH = position.y;',
+          // Only the arms reach this far out in the rest pose.
+          `vHand = vec2(abs(position.x) < 0.42 ? -1.0 : dot(vec2(abs(position.x), -position.y) - vec2(${HAND_WRIST[0]}, -${HAND_WRIST[1]}), vec2(0.70711)), position.z);`,
         ].join('\n'),
       )
 
@@ -218,6 +228,7 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           'varying float vSat;',
           'flat varying float vSurf;',
           'varying float vCharH;',
+          'varying vec2 vHand;',
           'float charFadeBayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }',
           'float charFadeBayer4(vec2 a) { return charFadeBayer2(0.5 * a) * 0.25 + charFadeBayer2(a); }',
         ].join('\n'),
@@ -261,6 +272,18 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           // people sit on the floor and the eye goes to faces.
           'diffuseColor.rgb *= mix(CHAR_FOOT_SHADE, 1.0, smoothstep(0.0, 0.9, vCharH));',
           'float charSkin = 1.0 - step(0.5, abs(vSurf - 1.0));',
+          // P12-T23: three gaps between four fingers, open at the tips. The lines
+          // fade before they get thinner than a pixel.
+          'float charPx = max(fwidth(vHand.y), 1e-6);',
+          'if (charSkin > 0.5 && vHand.x > CHAR_FINGERS && vFaceSlot <= 0.5) {',
+          '  float reach = (vHand.x - CHAR_FINGERS) / 0.055;',
+          '  float across = vHand.y / mix(0.0185, 0.0135, clamp(reach, 0.0, 1.0));',
+          '  float gapM = abs(across - clamp(floor(across + 0.5), -1.0, 1.0)) * 0.016;',
+          '  if (gapM < 0.0042 * (reach - 0.62)) discard;',
+          '  float gap = 1.0 - smoothstep(0.0006, 0.0022 + charPx, gapM);',
+          '  gap *= smoothstep(0.0, 0.2, reach) * clamp(0.004 / charPx, 0.0, 1.0);',
+          '  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.48, 0.44), gap);',
+          '}',
         ].join('\n'),
       )
       .replace(
@@ -299,11 +322,12 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
       `#define CHAR_HAIR_SHEEN ${CHARACTER_HAIR_SHEEN.toFixed(3)}`,
       `#define CHAR_SKIN_WARM ${CHARACTER_SKIN_WARMTH.toFixed(3)}`,
       `#define CHAR_FOOT_SHADE ${CHARACTER_FOOT_SHADE.toFixed(3)}`,
+      `#define CHAR_FINGERS ${HAND_FINGERS_FROM_M.toFixed(3)}`,
       shader.fragmentShader,
     ].join('\n')
   }
 
-  mat.customProgramCacheKey = () => 'character-palette-face-v3'
+  mat.customProgramCacheKey = () => 'character-palette-face-v4'
   mat.userData.faceAtlasTexture = faceAtlasTex
   mat.userData.paletteTexture = paletteTex
   sharedCharacterMaterial = mat
