@@ -10,7 +10,7 @@ import {
   type FaceAtlasConfig,
   type FaceRegions,
 } from './faceAnim'
-import { CHARACTER_CREASE_DEG, ensureSmoothNormals, HAIR_CREASE_DEG, smoothCornerValues } from './smoothNormals'
+import { CHARACTER_CREASE_DEG, ensureSmoothNormals, HAIR_CREASE_DEG, reshapedNormals, smoothCornerValues } from './smoothNormals'
 import { tessellatedPart, tessellatePN } from './tessellate'
 import { tuckNecklineUnder, tuckSkinUnderClothes } from './tuckSkin'
 
@@ -396,7 +396,10 @@ export function bakeMorphGeometry(
 
   out.setAttribute('position', new THREE.Float32BufferAttribute(bakedPos, 3))
 
-  if (normAttr) {
+  const smooth = reshapedNormals(source, bakedPos)
+  if (smooth) {
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(smooth, 3))
+  } else if (normAttr) {
     for (let i = 0; i < count; i += 1) {
       const i3 = i * 3
       const nx = bakedNorm[i3]!

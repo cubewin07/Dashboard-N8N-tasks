@@ -145,6 +145,86 @@ function cornerTopology(geometry: THREE.BufferGeometry): CornerTopology | null {
   return { count, triCount, corner, faceN, faceUnit, groupOf, faceCount, faceList, cornerFace }
 }
 
+/** For every vertex, the faces whose normals it averages (CSR), and the triangle corners. */
+interface SoftFaces {
+  start: Int32Array
+  faces: Int32Array
+  corners: Uint32Array
+}
+
+function softFaces(topo: CornerTopology, creaseDeg: number): SoftFaces {
+  const { count, triCount, corner, faceUnit, groupOf, faceCount, faceList, cornerFace } = topo
+  const cosCrease = Math.cos((creaseDeg * Math.PI) / 180)
+  const start = new Int32Array(count + 1)
+  const faces: number[] = []
+  for (let i = 0; i < count; i += 1) {
+    const own = cornerFace[i]!
+    if (own >= 0) {
+      const g = groupOf[i]!
+      const ox = faceUnit[own * 3]!
+      const oy = faceUnit[own * 3 + 1]!
+      const oz = faceUnit[own * 3 + 2]!
+      for (let j = faceCount[g]!; j < faceCount[g + 1]!; j += 1) {
+        const f = faceList[j]!
+        const dot = ox * faceUnit[f * 3]! + oy * faceUnit[f * 3 + 1]! + oz * faceUnit[f * 3 + 2]!
+        if (dot >= cosCrease) faces.push(f)
+      }
+    }
+    start[i + 1] = faces.length
+  }
+  const corners = new Uint32Array(triCount * 3)
+  for (let c = 0; c < corners.length; c += 1) corners[c] = corner(c)
+  return { start, faces: Int32Array.from(faces), corners }
+}
+
+/** Area-weighted average of each vertex's soft faces for these positions; `keep` where there are none. */
+function averageNormals(soft: SoftFaces, pos: ArrayLike<number>, keep: ArrayLike<number>): Float32Array {
+  const { start, faces, corners } = soft
+  const faceN = new Float32Array(corners.length)
+  for (let t = 0; t < corners.length; t += 3) {
+    const a = corners[t]! * 3
+    const b = corners[t + 1]! * 3
+    const c = corners[t + 2]! * 3
+    const e1x = pos[b]! - pos[a]!
+    const e1y = pos[b + 1]! - pos[a + 1]!
+    const e1z = pos[b + 2]! - pos[a + 2]!
+    const e2x = pos[c]! - pos[a]!
+    const e2y = pos[c + 1]! - pos[a + 1]!
+    const e2z = pos[c + 2]! - pos[a + 2]!
+    faceN[t] = e1y * e2z - e1z * e2y
+    faceN[t + 1] = e1z * e2x - e1x * e2z
+    faceN[t + 2] = e1x * e2y - e1y * e2x
+  }
+  const out = new Float32Array((start.length - 1) * 3)
+  for (let i = 0; i < start.length - 1; i += 1) {
+    let x = 0
+    let y = 0
+    let z = 0
+    for (let j = start[i]!; j < start[i + 1]!; j += 1) {
+      const f = faces[j]! * 3
+      x += faceN[f]!
+      y += faceN[f + 1]!
+      z += faceN[f + 2]!
+    }
+    const len = Math.hypot(x, y, z)
+    // Unused vertex or degenerate faces: keep what was there.
+    out[i * 3] = len > 1e-12 ? x / len : keep[i * 3]!
+    out[i * 3 + 1] = len > 1e-12 ? y / len : keep[i * 3 + 1]!
+    out[i * 3 + 2] = len > 1e-12 ? z / len : keep[i * 3 + 2]!
+  }
+  return out
+}
+
+function floats(attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Float32Array {
+  const out = new Float32Array(attr.count * 3)
+  for (let i = 0; i < attr.count; i += 1) {
+    out[i * 3] = attr.getX(i)
+    out[i * 3 + 1] = attr.getY(i)
+    out[i * 3 + 2] = attr.getZ(i)
+  }
+  return out
+}
+
 /**
  * Replace a flat-shaded geometry's normals with crease-aware smooth normals, in
  * place. The meshes come from Blender with split normals (one vertex per face
@@ -163,42 +243,25 @@ export function smoothCreaseNormals(
   if (!normal) return
   const topo = cornerTopology(geometry)
   if (!topo) return
-  const { count, faceN, faceUnit, groupOf, faceCount, faceList, cornerFace } = topo
-
-  const cosCrease = Math.cos((creaseDeg * Math.PI) / 180)
-  const out = new Float32Array(count * 3)
-  for (let i = 0; i < count; i += 1) {
-    const own = cornerFace[i]!
-    const g = groupOf[i]!
-    let rx = 0
-    let ry = 0
-    let rz = 0
-    if (own >= 0) {
-      const ox = faceUnit[own * 3]!
-      const oy = faceUnit[own * 3 + 1]!
-      const oz = faceUnit[own * 3 + 2]!
-      for (let j = faceCount[g]!; j < faceCount[g + 1]!; j += 1) {
-        const f = faceList[j]!
-        const dot = ox * faceUnit[f * 3]! + oy * faceUnit[f * 3 + 1]! + oz * faceUnit[f * 3 + 2]!
-        if (dot < cosCrease) continue
-        rx += faceN[f * 3]!
-        ry += faceN[f * 3 + 1]!
-        rz += faceN[f * 3 + 2]!
-      }
-    }
-    const len = Math.hypot(rx, ry, rz)
-    if (len > 1e-12) {
-      out[i * 3] = rx / len
-      out[i * 3 + 1] = ry / len
-      out[i * 3 + 2] = rz / len
-    } else {
-      // Unused vertex or degenerate faces: keep what the asset had.
-      out[i * 3] = normal.getX(i)
-      out[i * 3 + 1] = normal.getY(i)
-      out[i * 3 + 2] = normal.getZ(i)
-    }
-  }
+  const soft = softFaces(topo, creaseDeg)
+  softOf.set(geometry, soft)
+  const out = averageNormals(soft, floats(geometry.getAttribute('position')), floats(normal))
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(out, 3))
+}
+
+/** Which edges of a smoothed geometry are soft. */
+const softOf = new WeakMap<THREE.BufferGeometry, SoftFaces>()
+
+/**
+ * P12-T21: smooth normals for a copy of `source` whose vertices moved to
+ * `positions` (a person's body shape), or `null` if `source` was never smoothed.
+ * The asset's own normal deltas are flat per face: adding them brought every
+ * panel back, hardest on the shapes furthest from the default. An edge that is
+ * soft on the source stays soft, so a fuller shape does not grow new creases.
+ */
+export function reshapedNormals(source: THREE.BufferGeometry, positions: Float32Array): Float32Array | null {
+  const soft = softOf.get(source)
+  return soft ? averageNormals(soft, positions, floats(source.getAttribute('normal'))) : null
 }
 
 /**
@@ -272,9 +335,8 @@ const smoothed = new WeakSet<THREE.BufferGeometry>()
 
 /**
  * `smoothCreaseNormals` and `smoothVertexShade` once per loaded source geometry. Parts are cached and
- * shared by every character that wears them, so smoothing the source (before the
- * per-person shape bake, which adds its normal deltas on top) costs one pass per
- * asset instead of one per assembly.
+ * shared by every character that wears them, so smoothing the source costs one pass
+ * per asset; the per-person shape bake reuses its soft edges (`reshapedNormals`).
  */
 export function ensureSmoothNormals(
   geometry: THREE.BufferGeometry,

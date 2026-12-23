@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { smoothCornerValues, smoothCreaseNormals, smoothVertexShade } from '../smoothNormals'
+import { bakeMorphGeometry } from '../assemble'
+import { ensureSmoothNormals, smoothCornerValues, smoothCreaseNormals, smoothVertexShade } from '../smoothNormals'
 
 /** Two quads hinged on the x axis, split per face like the Blender exports. */
 function hinge(angleDeg: number): THREE.BufferGeometry {
@@ -86,5 +87,32 @@ describe('P12-T13 smoothCornerValues / smoothVertexShade', () => {
     // The tint mask is untouched.
     expect(c.getX(0)).toBe(1)
     expect(c.getY(6)).toBe(1)
+  })
+})
+
+describe('P12-T21 body shapes keep smooth normals', () => {
+  it('shares one normal across a soft edge after the shape is baked, even where the shape bends it past the crease', () => {
+    // Two flat quads side by side (split vertices); the shape pushes their shared edge far out.
+    const quad = (x0: number, x1: number) => [x0, 0, 0, x1, 0, 0, x1, 1, 0, x0, 0, 0, x1, 1, 0, x0, 1, 0]
+    const pos = [...quad(-1, 0), ...quad(0, 1)]
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.computeVertexNormals()
+    const push = pos.map((_, k) => (k % 3 === 2 && pos[k - 2] === 0 ? 2 : 0))
+    g.morphAttributes.position = [new THREE.Float32BufferAttribute(push, 3)]
+    // Flat per-face deltas, as exported.
+    g.morphAttributes.normal = [
+      new THREE.Float32BufferAttribute(pos.map((_, k) => (k % 3 === 0 ? (k < 18 ? -0.9 : 0.9) : k % 3 === 2 ? -0.55 : 0)), 3),
+    ]
+    g.morphTargetsRelative = true
+    ensureSmoothNormals(g)
+    const baked = bakeMorphGeometry(g, { Chest: 1 }, { Chest: 0 })
+    const p = baked.getAttribute('position')
+    const n = baked.getAttribute('normal')
+    for (let i = 0; i < p.count; i += 1) {
+      expect(Math.hypot(n.getX(i), n.getY(i), n.getZ(i))).toBeCloseTo(1, 5)
+      if (p.getX(i) === 0) expect(Math.abs(n.getX(i))).toBeLessThan(0.6) // 0.89 if flat
+      else expect(Math.abs(n.getX(i))).toBeGreaterThan(0.8)
+    }
   })
 })
