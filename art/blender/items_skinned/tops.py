@@ -25,6 +25,7 @@ import bmesh
 from mathutils import Vector
 
 from items_skinned import register
+from lib import collar as neck_collar
 from lib.garments import add_quad, ensure_outward_normals, paint_faces
 
 N = 16  # torso columns: c=0 → +X (character's left), 4 → +Y (back), 8 → −X, 12 → −Y (front)
@@ -235,6 +236,8 @@ def _build_top(
         for c in range(N):
             c2 = (c + 1) % N
             quad((top_ring[c], top_ring[c2], rim[c2], rim[c]), "collar", 0.86)
+        neck_collar.remember(bm, top=top_ring, rim=rim)
+        neck_collar.line(bm, bm.verts.new, lambda vs: quad(vs, "collar", 0.74), rim)
     elif collar in ("shirt", "polo"):
         polo = collar == "polo"
         stand = []
@@ -263,6 +266,8 @@ def _build_top(
                 # the flap folds down, so orient it explicitly (outward from the neck axis)
                 ref = Vector((0.0, 0.0, 0.5 * (stand[c].co.z + flap[c].co.z)))
                 quad((stand[c], stand[c2], flap[c2], flap[c]), "collar", 1.0, out_ref=ref)
+        neck_collar.remember(bm, top=top_ring, stand=stand, flap=flap, point=0.012 if polo else 0.018)
+        neck_collar.line(bm, bm.verts.new, lambda vs: quad(vs, "collar", 0.80), stand)
     elif collar == "turtle":
         # Neck tube (snug, stays under the jaw: top ≤ neck top − 5 mm), then a folded roll.
         z0 = top_ring[0].co.z
@@ -581,4 +586,5 @@ for _id, _fn, _bases in [
     ("top_tank_01", build_tank, BOTH),
     ("top_turtleneck_01", build_turtleneck, BOTH),
 ]:
-    register(_id, "top", _bases, _fn)
+    # ``highNeck``: stays in sight above a jacket instead of being tucked under it.
+    register(_id, "top", _bases, _fn, meta={"highNeck": True} if _fn is build_turtleneck else None)

@@ -5,7 +5,7 @@
   "bases": {
     "female": {
       "file": "models/wardrobe/top_tshirt_crew_01_f.glb",
-      "tris": 496,
+      "tris": 528,
       "hideRegions": [
         "chest",
         "belly",
@@ -17,7 +17,7 @@
     },
     "male": {
       "file": "models/wardrobe/top_tshirt_crew_01_m.glb",
-      "tris": 496,
+      "tris": 528,
       "hideRegions": [
         "chest",
         "belly",

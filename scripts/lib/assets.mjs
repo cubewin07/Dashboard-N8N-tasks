@@ -44,6 +44,59 @@ export const sha256 = (file) => createHash('sha256').update(readFileSync(file)).
 export const rel = (p) => relative(ROOT, p).split('\\').join('/')
 const r3 = (n) => Math.round(n * 1000) / 1000
 
+/**
+ * Closed shells whose triangles face inwards (negative signed volume): the app would draw
+ * their back side. Shells with open edges are skipped, they have no inside.
+ * @returns {number[]} triangle count of each inside-out shell
+ */
+export function insideOutShells(positions, triangles) {
+  const ids = new Map()
+  const points = []
+  const weld = (i) => {
+    const p = positions[i]
+    const key = p.map((v) => v.toFixed(4)).join()
+    if (!ids.has(key)) {
+      ids.set(key, points.length)
+      points.push(p)
+    }
+    return ids.get(key)
+  }
+  const tris = triangles.map((t) => t.map(weld)).filter((t) => new Set(t).size === 3)
+  const edges = new Map()
+  tris.forEach((t, i) => {
+    for (let k = 0; k < 3; k++) {
+      const a = t[k]
+      const b = t[(k + 1) % 3]
+      const key = a < b ? `${a}_${b}` : `${b}_${a}`
+      if (!edges.has(key)) edges.set(key, [])
+      edges.get(key).push({ tri: i, forward: a < b })
+    }
+  })
+  const parent = tris.map((_, i) => i)
+  const find = (x) => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]]
+      x = parent[x]
+    }
+    return x
+  }
+  for (const uses of edges.values()) for (const u of uses) parent[find(u.tri)] = find(uses[0].tri)
+  const open = new Set()
+  for (const uses of edges.values()) {
+    if (uses.filter((u) => u.forward).length * 2 !== uses.length) open.add(find(uses[0].tri))
+  }
+  const shells = new Map()
+  tris.forEach((t, i) => {
+    const root = find(i)
+    const [a, b, c] = t.map((k) => points[k])
+    const s = shells.get(root) ?? { volume: 0, tris: 0 }
+    s.volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6
+    s.tris++
+    shells.set(root, s)
+  })
+  return [...shells].filter(([root, s]) => !open.has(root) && s.volume < -1e-9).map(([, s]) => s.tris)
+}
+
 /** Everything the manifest and the checks need to know about one GLB. */
 export async function inspectGlb(io, file) {
   const doc = await io.read(file)
@@ -56,7 +109,19 @@ export async function inspectGlb(io, file) {
   let invalidWeightSums = 0
   const noVertexColor = [] // mesh names with a primitive that lacks COLOR_0 (the baked AO)
   const morphTargetSets = []
+  const insideOut = [] // `mesh (n tris)` per inside-out closed shell
   for (const mesh of root.listMeshes()) {
+    const points = []
+    const faces = []
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION')
+      const idx = prim.getIndices()
+      const base = points.length
+      for (let v = 0; v < pos.getCount(); v++) points.push(pos.getElement(v, []))
+      const n = idx ? idx.getCount() : pos.getCount()
+      for (let k = 0; k < n; k += 3) faces.push([0, 1, 2].map((c) => base + (idx ? idx.getScalar(k + c) : k + c)))
+    }
+    for (const n of insideOutShells(points, faces)) insideOut.push(`${mesh.getName() || '(unnamed mesh)'} (${n} tris)`)
     const extrasNames = Array.isArray(mesh.getExtras()?.targetNames) ? mesh.getExtras().targetNames : []
     for (const prim of mesh.listPrimitives()) {
       primitives++
@@ -135,6 +200,7 @@ export async function inspectGlb(io, file) {
     noVertexColor,
     skins,
     morphTargetSets,
+    insideOut,
     hasExtraWeights,
     invalidWeightSums,
   }

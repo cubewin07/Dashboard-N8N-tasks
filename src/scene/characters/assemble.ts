@@ -10,7 +10,9 @@ import {
   type FaceAtlasConfig,
   type FaceRegions,
 } from './faceAnim'
-import { ensureSmoothNormals } from './smoothNormals'
+import { CHARACTER_CREASE_DEG, ensureSmoothNormals, HAIR_CREASE_DEG, reshapedNormals, smoothCornerValues, spreadOverSurface } from './smoothNormals'
+import { tessellatedPart, tessellatePN } from './tessellate'
+import { tuckNecklineUnder, tuckSkinUnderClothes } from './tuckSkin'
 
 export const SHAPE_KEYS = [
   'Heavy',
@@ -53,6 +55,13 @@ export const CHARACTER_HAIR_SHEEN = 0.16
 export const CHARACTER_SKIN_WARMTH = 0.14
 /** Diffuse multiplier at the soles; fades to 1 by the hips (ground occlusion). */
 export const CHARACTER_FOOT_SHADE = 0.72
+/**
+ * P12-T23: fingers, drawn on the mitten hand from its place in the rest pose
+ * (`art/blender/lib/rig.py`, the same for both bodies): metres from the wrist
+ * along the hand, and across it from the middle finger's inner side.
+ */
+export const HAND_WRIST = [0.5227, 0.9973] as const
+export const HAND_FINGERS_FROM_M = 0.05
 
 /** Base surface for a wardrobe slot; skin-coloured vertices are found by palette cell. */
 export function surfaceForSlot(slot: string): CharSurface {
@@ -191,6 +200,7 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           'varying float vSat;',
           'flat varying float vSurf;',
           'varying float vCharH;',
+          'varying vec2 vHand;',
         ].join('\n'),
       )
       .replace(
@@ -202,6 +212,8 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           'vSat = aSat;',
           'vSurf = aSurf;',
           'vCharH = position.y;',
+          // Only the arms reach this far out in the rest pose.
+          `vHand = vec2(abs(position.x) < 0.42 ? -1.0 : dot(vec2(abs(position.x), -position.y) - vec2(${HAND_WRIST[0]}, -${HAND_WRIST[1]}), vec2(0.70711)), position.z);`,
         ].join('\n'),
       )
 
@@ -216,6 +228,7 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           'varying float vSat;',
           'flat varying float vSurf;',
           'varying float vCharH;',
+          'varying vec2 vHand;',
           'float charFadeBayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }',
           'float charFadeBayer4(vec2 a) { return charFadeBayer2(0.5 * a) * 0.25 + charFadeBayer2(a); }',
         ].join('\n'),
@@ -259,6 +272,18 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
           // people sit on the floor and the eye goes to faces.
           'diffuseColor.rgb *= mix(CHAR_FOOT_SHADE, 1.0, smoothstep(0.0, 0.9, vCharH));',
           'float charSkin = 1.0 - step(0.5, abs(vSurf - 1.0));',
+          // P12-T23: three gaps between four fingers, open at the tips. The lines
+          // fade before they get thinner than a pixel.
+          'float charPx = max(fwidth(vHand.y), 1e-6);',
+          'if (charSkin > 0.5 && vHand.x > CHAR_FINGERS && vFaceSlot <= 0.5) {',
+          '  float reach = (vHand.x - CHAR_FINGERS) / 0.055;',
+          '  float across = vHand.y / mix(0.0185, 0.0135, clamp(reach, 0.0, 1.0));',
+          '  float gapM = abs(across - clamp(floor(across + 0.5), -1.0, 1.0)) * 0.016;',
+          '  if (gapM < 0.0042 * (reach - 0.62)) discard;',
+          '  float gap = 1.0 - smoothstep(0.0006, 0.0022 + charPx, gapM);',
+          '  gap *= smoothstep(0.0, 0.2, reach) * clamp(0.004 / charPx, 0.0, 1.0);',
+          '  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.48, 0.44), gap);',
+          '}',
         ].join('\n'),
       )
       .replace(
@@ -297,11 +322,12 @@ export function getSharedCharacterMaterial(): THREE.MeshStandardMaterial {
       `#define CHAR_HAIR_SHEEN ${CHARACTER_HAIR_SHEEN.toFixed(3)}`,
       `#define CHAR_SKIN_WARM ${CHARACTER_SKIN_WARMTH.toFixed(3)}`,
       `#define CHAR_FOOT_SHADE ${CHARACTER_FOOT_SHADE.toFixed(3)}`,
+      `#define CHAR_FINGERS ${HAND_FINGERS_FROM_M.toFixed(3)}`,
       shader.fragmentShader,
     ].join('\n')
   }
 
-  mat.customProgramCacheKey = () => 'character-palette-face-v3'
+  mat.customProgramCacheKey = () => 'character-palette-face-v4'
   mat.userData.faceAtlasTexture = faceAtlasTex
   mat.userData.paletteTexture = paletteTex
   sharedCharacterMaterial = mat
@@ -394,7 +420,10 @@ export function bakeMorphGeometry(
 
   out.setAttribute('position', new THREE.Float32BufferAttribute(bakedPos, 3))
 
-  if (normAttr) {
+  const smooth = reshapedNormals(source, bakedPos)
+  if (smooth) {
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(smooth, 3))
+  } else if (normAttr) {
     for (let i = 0; i < count; i += 1) {
       const i3 = i * 3
       const nx = bakedNorm[i3]!
@@ -978,6 +1007,10 @@ export interface WardrobePartMeta {
   hideRanges?: readonly (readonly number[])[]
   offset?: readonly number[]
   scale?: number
+  /** A worn item that clips the hair's crown (hats): the hair is the hat-cut variant. */
+  hairClip?: 'crown'
+  /** Stays in sight above a jacket instead of being tucked under it (P12-T20). */
+  highNeck?: boolean
 }
 
 export interface WardrobePartInput {
@@ -1031,6 +1064,11 @@ export interface AssembledCharacter {
   faceRegions: FaceRegions | null
   heightScale: number
   morphSummary: Record<ShapeKey, number>
+  /**
+   * P12-T16: draw the rounded copy of the body (four triangles for one), for
+   * people seen up close. Built on the first `true`, freed on `false`.
+   */
+  setRounded(rounded: boolean): void
   dispose(): void
 }
 
@@ -1085,6 +1123,94 @@ function buildHairUvPairs(hairColor: string): ReadonlyArray<readonly [string, st
     ['hair_black', hairColor],
     ['hair_black_hi', hiKey],
   ]
+}
+
+/** The painted highlight fades out over about this distance (P12-T25). */
+const HAIR_HI_FADE_M = 0.045
+
+const softHair = new WeakSet<THREE.BufferGeometry>()
+
+/**
+ * P12-T13: hair is painted with a base and a highlight palette cell per face, so
+ * the highlight reads as hard-edged panels. Once per source geometry: every face
+ * moves to the base cell and keeps how much highlight it had as `aHairHi`,
+ * blended across soft edges so the highlight fades over the surface.
+ * `applyHairHighlight` turns it back into colour for the chosen hair colour.
+ */
+export function softenHairHighlights(geometry: THREE.BufferGeometry): void {
+  if (softHair.has(geometry)) return
+  softHair.add(geometry)
+  const uv = ensureFloatUvAttribute(geometry)
+  const hi = paletteCell('hair_black_hi')
+  if (!uv || !hi) return
+  const flags = new Float32Array(uv.count)
+  for (let i = 0; i < uv.count; i += 1) {
+    const col = Math.min(PALETTE_GRID - 1, Math.max(0, Math.floor(uv.getX(i) * PALETTE_GRID)))
+    const row = Math.min(PALETTE_GRID - 1, Math.max(0, Math.floor(uv.getY(i) * PALETTE_GRID)))
+    if (col === hi.col && row === hi.row) flags[i] = 1
+  }
+  const soft = spreadOverSurface(geometry, smoothCornerValues(geometry, flags, HAIR_CREASE_DEG), HAIR_HI_FADE_M)
+  geometry.setAttribute('aHairHi', new THREE.Float32BufferAttribute(soft, 1))
+  remapCellUvsInPlace(uv, 'hair_black_hi', 'hair_black')
+}
+
+/**
+ * Multiply baked hair colours towards the highlight swatch by `aHairHi`. The
+ * palette texture holds the base swatch, so the highlight is the per-channel
+ * ratio of the two swatches in linear light.
+ */
+export function applyHairHighlight(geometry: THREE.BufferGeometry, hairColor: string): void {
+  const hiAttr = geometry.getAttribute('aHairHi')
+  const color = geometry.getAttribute('color')
+  if (!hiAttr || !color || color.itemSize !== 3) return
+  const baseHex = resolveSwatchHex(hairColor)
+  const hiHex = resolveSwatchHex(SWATCH_HEX.has(`${hairColor}_hi`) ? `${hairColor}_hi` : hairColor)
+  if (!baseHex || !hiHex) return
+  const base = new THREE.Color(baseHex)
+  const high = new THREE.Color(hiHex)
+  const ratio = (h: number, b: number): number => (b > 1e-4 ? h / b : 1)
+  const rr = ratio(high.r, base.r)
+  const rg = ratio(high.g, base.g)
+  const rb = ratio(high.b, base.b)
+  for (let i = 0; i < color.count; i += 1) {
+    const w = hiAttr.getX(i)
+    if (w <= 0) continue
+    color.setXYZ(
+      i,
+      color.getX(i) * (1 + (rr - 1) * w),
+      color.getY(i) * (1 + (rg - 1) * w),
+      color.getZ(i) * (1 + (rb - 1) * w),
+    )
+  }
+  color.needsUpdate = true
+}
+
+/** Room around the painted face (m) where the close-up copy does not bulge. */
+const FACE_FLAT_MARGIN_M = 0.006
+
+/**
+ * P12-T16: the close-up copy of an assembled body. The head stays flat behind
+ * the painted face patch, which sits barely above it and would sink in otherwise.
+ */
+function roundBody(
+  merged: THREE.BufferGeometry,
+  keep: readonly (readonly [number, number])[],
+  hair: readonly (readonly [number, number])[],
+  [faceStart, faceCount]: readonly [number, number],
+): THREE.BufferGeometry {
+  const pos = merged.getAttribute('position')
+  const face = new THREE.Box3()
+  const v = new THREE.Vector3()
+  for (let i = faceStart; i < faceStart + faceCount; i += 1) face.expandByPoint(v.fromBufferAttribute(pos, i))
+  face.expandByScalar(FACE_FLAT_MARGIN_M)
+  const out = tessellatePN(merged, {
+    keep,
+    convexOnly: hair,
+    flatAt: (x, y, z) => face.containsPoint(v.set(x, y, z)),
+  })
+  out.boundingSphere = merged.boundingSphere?.clone() ?? null
+  out.computeBoundingSphere = () => {}
+  return out
 }
 
 function attachPerObjectFadeSatSync(mesh: THREE.Mesh): void {
@@ -1202,6 +1328,17 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
   }
 
   const toMerge: THREE.BufferGeometry[] = []
+  const hatWorn = activeParts.some((p) => p.meta?.hairClip === 'crown')
+  /** Vertex ranges the close-up copy leaves alone: hair cut to fit a hat, and the face. */
+  const keepRanges: [number, number][] = []
+  const hairRanges: [number, number][] = []
+  const clothes: THREE.BufferGeometry[] = []
+  let topGeom: THREE.BufferGeometry | null = null
+  let jacketGeom: THREE.BufferGeometry | null = null
+  const pushHairRange = (hair: THREE.BufferGeometry): void => {
+    const start = toMerge.reduce((sum, g) => sum + g.getAttribute('position').count, 0)
+    ;(hatWorn ? keepRanges : hairRanges).push([start, start + hair.getAttribute('position').count])
+  }
   const extraMeshes: THREE.Mesh[] = []
 
   // 1. Body (M_Palette): bake morphs -> cull hidden regions -> remap skin -> clear region IDs to white
@@ -1229,8 +1366,16 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
 
   for (const part of activeParts) {
     const { geometry: srcGeom, isSkinned, morphTargetDictionary } = extractPartMesh(part.asset)
-    ensureSmoothNormals(srcGeom)
+    ensureSmoothNormals(
+      srcGeom,
+      part.slot === 'hair' || part.slot === 'facial_hair' ? HAIR_CREASE_DEG : CHARACTER_CREASE_DEG,
+    )
+    if (part.slot === 'hair') softenHairHighlights(srcGeom)
     const kind = part.meta?.kind ?? (isSkinned ? 'skinned' : 'rigid')
+    // P12-T13: rigid hair is rounded by one level of curved subdivision. Not the
+    // hat-cut hair worn under a hat: it already sits close to the hat's inside.
+    const rigidSrc =
+      part.slot === 'hair' && kind === 'rigid' && !hatWorn ? tessellatedPart(srcGeom) : srcGeom
     const baseMeta = part.meta?.bases?.[base]
     const swatches: TintSwatches = {
       ...part.defaultColors,
@@ -1240,14 +1385,19 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
     let partGeom: THREE.BufferGeometry
     if (kind === 'skinned') {
       partGeom = bakeMorphGeometry(srcGeom, morphSummary, morphTargetDictionary)
+      if (surfaceForSlot(part.slot) !== CHAR_SURFACE.hair) clothes.push(partGeom)
+      if ((part.slot === 'top' || part.slot === 'fullbody') && !part.meta?.highNeck) topGeom = partGeom
+      if (part.slot === 'outer') jacketGeom = partGeom
       bakeTintColors(partGeom, swatches)
       const uv = ensureFloatUvAttribute(partGeom)
       if (uv) {
         if (part.slot === 'hair') remapCellUvsInPlace(uv, hairPairs)
         remapCellUvsInPlace(uv, skinPairs)
       }
+      if (part.slot === 'hair') applyHairHighlight(partGeom, appearance.hair.color)
       tagSurface(partGeom, surfaceForSlot(part.slot), skinCells)
       normalizeForMerge(partGeom, 0)
+      if (part.slot === 'hair') pushHairRange(partGeom)
       toMerge.push(partGeom)
     } else {
       const boneName = part.meta?.bone ?? defaultBoneForSlot(part.slot)
@@ -1260,18 +1410,20 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
       const shouldMerge = part.meta?.merge !== false
 
       if (shouldMerge) {
-        partGeom = mergeRigidPart(srcGeom, boneIdx, { scale, offset })
+        partGeom = mergeRigidPart(rigidSrc, boneIdx, { scale, offset })
         bakeTintColors(partGeom, swatches)
         const uv = ensureFloatUvAttribute(partGeom)
         if (uv) {
           if (part.slot === 'hair') remapCellUvsInPlace(uv, hairPairs)
           remapCellUvsInPlace(uv, skinPairs)
         }
+        if (part.slot === 'hair') applyHairHighlight(partGeom, appearance.hair.color)
         tagSurface(partGeom, surfaceForSlot(part.slot), skinCells)
         normalizeForMerge(partGeom, 0)
+        if (part.slot === 'hair') pushHairRange(partGeom)
         toMerge.push(partGeom)
       } else {
-        partGeom = srcGeom.clone()
+        partGeom = rigidSrc.clone()
         if (scale !== 1) partGeom.scale(scale, scale, scale)
         const ox = offset?.[0] ?? 0
         const oy = offset?.[1] ?? 0
@@ -1286,6 +1438,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
           if (part.slot === 'hair') remapCellUvsInPlace(uv, hairPairs)
           remapCellUvsInPlace(uv, skinPairs)
         }
+        if (part.slot === 'hair') applyHairHighlight(partGeom, appearance.hair.color)
         tagSurface(partGeom, surfaceForSlot(part.slot), skinCells)
         normalizeForMerge(partGeom, 0)
         const vCount = partGeom.getAttribute('position').count
@@ -1346,6 +1499,11 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
     toMerge.push(bakedFace)
   }
 
+  if (topGeom && jacketGeom) tuckNecklineUnder(topGeom, jacketGeom)
+
+  // Skin under cloth goes in a little, so it does not show through a moving seam (P12-T17).
+  tuckSkinUnderClothes(filteredBody, clothes)
+
   // 4. Merge into one single BufferGeometry (1 draw call)
   const mergedGeometry = mergeGeometries(toMerge, false)
   for (const g of toMerge) g.dispose()
@@ -1402,6 +1560,36 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
   mesh.bind(clonedSkeleton, new THREE.Matrix4())
   attachPerObjectFadeSatSync(mesh)
 
+  if (faceVertexCount > 0) keepRanges.push([faceVertexStart, faceVertexStart + faceVertexCount])
+  let roundedGeometry: THREE.BufferGeometry | null = null
+  const setRounded = (rounded: boolean): void => {
+    if (rounded === (roundedGeometry !== null)) return
+    const from = mesh.geometry
+    if (rounded) {
+      roundedGeometry = roundBody(mergedGeometry, keepRanges, hairRanges, [faceVertexStart, faceVertexCount])
+      mesh.geometry = roundedGeometry
+    } else {
+      mesh.geometry = mergedGeometry
+    }
+    // Faces are animated and people fade by writing to the geometry being drawn:
+    // hand the current values over.
+    const uv = from.getAttribute('uv') as THREE.BufferAttribute
+    const toUv = mesh.geometry.getAttribute('uv') as THREE.BufferAttribute
+    for (let i = faceVertexStart; i < faceVertexStart + faceVertexCount; i += 1) {
+      toUv.setXY(i, uv.getX(i), uv.getY(i))
+    }
+    toUv.needsUpdate = true
+    for (const name of ['aFade', 'aSat']) {
+      const attr = mesh.geometry.getAttribute(name) as THREE.BufferAttribute
+      ;(attr.array as Float32Array).fill(from.getAttribute(name).getX(0))
+      attr.needsUpdate = true
+    }
+    if (!rounded) {
+      roundedGeometry?.dispose()
+      roundedGeometry = null
+    }
+  }
+
   const findBone = (name: string): THREE.Bone | null => {
     const idx = boneIndexByName.get(name)
     return idx !== undefined ? (clonedSkeleton.bones[idx] ?? null) : null
@@ -1419,8 +1607,10 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
     faceRegions,
     heightScale,
     morphSummary,
+    setRounded,
     dispose() {
       mergedGeometry.dispose()
+      roundedGeometry?.dispose()
       for (const extra of extraMeshes) {
         extra.geometry.dispose()
       }

@@ -138,9 +138,11 @@ jobs:
 
       - run: npm ci
 
+      # Fixed version: `latest` asks the GitHub API on every run and fails when it is rate-limited.
+      # Update by hand: https://github.com/supabase/cli/releases
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.8.0
 
       - name: Start local Supabase (database, auth, realtime, rest)
         run: supabase start -x studio,imgproxy,vector,logflare,edge-runtime,storage-api,mailpit,postgres-meta

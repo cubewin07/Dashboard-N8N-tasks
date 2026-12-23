@@ -5,7 +5,7 @@
   "bases": {
     "female": {
       "file": "models/wardrobe/fullbody_suit_set_01_f.glb",
-      "tris": 1204,
+      "tris": 1236,
       "hideRegions": [
         "chest",
         "belly",
@@ -28,7 +28,7 @@
     },
     "male": {
       "file": "models/wardrobe/fullbody_suit_set_01_m.glb",
-      "tris": 1204,
+      "tris": 1236,
       "hideRegions": [
         "chest",
         "belly",
@@ -47,14 +47,14 @@
       "bodyLimits": {
         "Heavy": [
           0.0,
-          0.65
+          0.7
         ],
         "Muscle": [
           0.0,
           0.65
         ]
       },
-      "maxPenetrationMm": 3.61
+      "maxPenetrationMm": 4.09
     }
   }
 }

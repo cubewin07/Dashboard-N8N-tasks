@@ -5,7 +5,7 @@
   "bases": {
     "female": {
       "file": "models/wardrobe/top_blouse_01_f.glb",
-      "tris": 504,
+      "tris": 536,
       "hideRegions": [
         "chest",
         "belly"

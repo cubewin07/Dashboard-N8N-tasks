@@ -16,6 +16,7 @@ from mathutils.bvhtree import BVHTree
 from items_rigid import register
 from lib import bodyshape, export, fit
 from lib.garments import _paint_faces
+from lib.rigid_common import recalc_outward
 
 TORSO_REGIONS = {"chest", "belly", "hips", "neck"}
 _TORSO_BVHS: list[BVHTree] = []
@@ -132,7 +133,7 @@ def _strap(bm, paint: Paint, pts: list[Vector], *, width: float, thick: float, c
 
 
 def _finish(bm, paint: Paint):
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    recalc_outward(bm, faces=bm.faces[:])
     _paint_faces(bm, [(f, "white", tint, shade) for f, tint, shade in paint])
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     return bm

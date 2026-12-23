@@ -58,6 +58,11 @@ import {
   inConversation,
   loopRate,
   stepFidget,
+  stepTurnWeight,
+  isSeatedClip,
+  sitFootWeight,
+  sitLeanAt,
+  TURN_STEP_TIME_SCALE,
   WALK_CLIP_SPEED_MPS,
   walkTimeScale,
 } from './motion'
@@ -170,6 +175,21 @@ interface CharacterSlot {
   gazeEased: number
   /** P12-T11: occasional small actions during long idles and seated work. */
   fidget: FidgetState
+  /** P12-T14: the pose turn steps may blend into ('fidget' / 'holding' = none). */
+  turnBase: string
+  /** P12-T14: weight of the in-place steps while turning, and their action. */
+  turnStep: number
+  turnAction: THREE.AnimationAction | null
+  turnPlaying: boolean
+  /** P12-T15: spine bone and the pose the clip left on it (see `neckPose`). */
+  spineBone: THREE.Bone | null
+  spinePose: THREE.Quaternion
+  /** P12-T15: seconds into / length of the current sit-down or get-up (0 = none). */
+  sitLeanT: number
+  sitLeanTotal: number
+  /** P12-T15: foot and toe bones with their standing height, and the lift that keeps them on the floor. */
+  feet: { bone: THREE.Bone; restY: number }[]
+  footLift: number
   blink: BlinkState
   lastEyeState: EyeState | null
   /** P12: talking / singing / reacting mouth, and the cell last written (null = own). */
@@ -215,6 +235,15 @@ const TMP_HEAD_WORLD = new THREE.Vector3()
 const TMP_PARENT_QUAT = new THREE.Quaternion()
 const TMP_TURN_QUAT = new THREE.Quaternion()
 const TMP_UP = new THREE.Vector3()
+const TMP_BODY_QUAT = new THREE.Quaternion()
+const TMP_FOOT = new THREE.Vector3()
+/** P12-T16: camera distance (m) at which a body gets / loses its rounded copy, and how many may have one. */
+const ROUND_ENTER_M = 14
+const ROUND_EXIT_M = 18
+const ROUND_MAX_PEOPLE = 12
+/** Frames between builds: one takes a few ms, so a crowd coming into view is spread out. */
+const ROUND_EVERY_FRAMES = 3
+const FOOT_BONES = ['LeftFoot', 'RightFoot', 'LeftToeBase', 'RightToeBase'] as const
 
 function checkFailPattern(pattern: string | null, target: string): void {
   if (pattern && target.includes(pattern)) {
@@ -302,6 +331,9 @@ export class CharacterPeople implements PersonVisualSystem {
   private readonly employeeNames = new Map<EmployeeId, string>()
 
   private readonly lodScheduler = new CharacterLodScheduler()
+  /** P12-T16: the bodies drawn rounded, and the frame the last one was built. */
+  private readonly roundedBodies = new Set<AssembledCharacter>()
+  private lastRoundedFrame = -ROUND_EVERY_FRAMES
   private readonly mixerRateSamples: MixerRateSample[] = []
   private mixerWindowDt = 0
   private mixerWindowUpdates = 0
@@ -573,6 +605,7 @@ export class CharacterPeople implements PersonVisualSystem {
         resolution.timeScale = 1
         resolution.oneShotPrev = false
       }
+      slot.turnBase = fidget !== null ? 'fidget' : fidgetBase
 
       // Sitting down / lying down: ease the seat offset instead of snapping.
       slot.seatY =
@@ -580,13 +613,14 @@ export class CharacterPeople implements PersonVisualSystem {
           ? resolution.seatOffsetY
           : slot.seatY + (resolution.seatOffsetY - slot.seatY) * (1 - Math.exp(-10 * dt))
       slot.seatPlaced = true
-      slot.wrapper.position.set(p.x, p.y + slot.seatY, p.z)
+      slot.wrapper.position.set(p.x, p.y + slot.seatY + slot.footLift, p.z)
       // Yaw first, then lean forward (X) and bank into the turn (Z), pivoting at the feet.
       slot.wrapper.rotation.set((p.lean ?? 0) * this.motion, p.yaw, (p.bank ?? 0) * this.motion, 'YXZ')
       slot.wrapper.scale.setScalar(scale)
 
       if (fade === 0) {
         slot.wrapper.visible = false
+        this.dropRounding(assembled)
         this.lodScheduler.step(
           p.id,
           { distance: Infinity, opacity: 0, inFrustum: false, visible: false },
@@ -629,7 +663,10 @@ export class CharacterPeople implements PersonVisualSystem {
       if (lodStep.visible) {
         this.updateGaze(slot, p, i, inputs, n, resolution.clip, groundSpeed, animDt)
         setFadeSat(assembled, fade, slot.sat)
+        this.updateRounding(assembled, distance, p.followed || p.selected)
         this.applyAnimation(slot, assembled, p, resolution, lodStep.shouldUpdate ? lodStep.stepDt : 0, animDt <= 0)
+      } else if (distance > ROUND_EXIT_M || this.roundedBodies.size >= ROUND_MAX_PEOPLE) {
+        this.dropRounding(assembled)
       }
 
       const ringTarget = p.followed ? 1.15 : p.selected ? 1 : p.hovered ? 0.85 : 0
@@ -798,6 +835,16 @@ export class CharacterPeople implements PersonVisualSystem {
       gazeTarget: 0,
       gazeEased: 0,
       fidget: createFidgetState(hashString(id)),
+      turnBase: 'idle',
+      turnStep: 0,
+      turnAction: null,
+      turnPlaying: false,
+      spineBone: null,
+      spinePose: new THREE.Quaternion(),
+      sitLeanT: 0,
+      sitLeanTotal: 0,
+      feet: [],
+      footLift: 0,
       blink: createBlinkState(id),
       mouth: createMouthState(id),
       lastMouthCell: null,
@@ -831,11 +878,19 @@ export class CharacterPeople implements PersonVisualSystem {
       slot.mixer.uncacheRoot(slot.assembled.mesh)
     }
     slot.wrapper.remove(slot.assembled.mesh)
+    this.dropRounding(slot.assembled)
     slot.assembled.dispose()
     slot.assembled = null
     slot.assembledHash = null
     slot.mixer = null
     slot.actions.clear()
+    slot.turnAction = null
+    slot.turnStep = 0
+    slot.turnPlaying = false
+    slot.spineBone = null
+    slot.sitLeanTotal = 0
+    slot.feet = []
+    slot.footLift = 0
     slot.currentAction = null
     slot.currentClip = null
     slot.oneShotClip = null
@@ -1055,6 +1110,13 @@ export class CharacterPeople implements PersonVisualSystem {
       slot.needsPose = true
       slot.headBone = findNeckBone(assembled.mesh)
       if (slot.headBone) slot.neckPose.copy(slot.headBone.quaternion)
+      slot.spineBone = findBone(assembled.mesh, 'Spine')
+      if (slot.spineBone) slot.spinePose.copy(slot.spineBone.quaternion)
+      // Still in the rest pose and outside the wrapper: heights above the soles, unscaled.
+      slot.feet = FOOT_BONES.flatMap((name) => {
+        const bone = findBone(assembled.mesh, name)
+        return bone ? [{ bone, restY: bone.getWorldPosition(TMP_FOOT).y }] : []
+      })
       slot.wrapper.add(assembled.mesh)
 
       if (slot.desiredHash !== targetHash) {
@@ -1074,6 +1136,66 @@ export class CharacterPeople implements PersonVisualSystem {
       this.inFlightCount = Math.max(0, this.inFlightCount - 1)
       this.deps.onAssemblyUpdate?.()
     }
+  }
+
+  /**
+   * P12-T16: people close to the camera (or followed / selected) are drawn with
+   * the rounded copy of their body. One is built every few frames.
+   */
+  private updateRounding(assembled: AssembledCharacter, distance: number, focused: boolean): void {
+    if (this.roundedBodies.has(assembled)) {
+      if (!focused && distance > ROUND_EXIT_M) this.dropRounding(assembled)
+      return
+    }
+    if (this.frame - this.lastRoundedFrame < ROUND_EVERY_FRAMES || (!focused && distance > ROUND_ENTER_M)) return
+    if (this.roundedBodies.size >= (focused ? ROUND_MAX_PEOPLE + 2 : ROUND_MAX_PEOPLE)) return
+    assembled.setRounded(true)
+    this.lastRoundedFrame = this.frame
+    this.roundedBodies.add(assembled)
+  }
+
+  private dropRounding(assembled: AssembledCharacter): void {
+    if (this.roundedBodies.delete(assembled)) assembled.setRounded(false)
+  }
+
+  /**
+   * P12-T14: someone turning on the spot steps round: the walk cycle (a shared
+   * copy, so it never fights the walk action's own crossfades) is blended in, in
+   * place, by how fast the body turns.
+   */
+  private applyTurnSteps(
+    slot: CharacterSlot,
+    mixer: THREE.AnimationMixer,
+    clips: ReadonlyMap<string, THREE.AnimationClip>,
+    input: PersonVisualInput,
+    stepDt: number,
+  ): void {
+    const walking = slot.currentClip === 'walk' || slot.currentClip === 'carry_walk'
+    const base = walking || input.seated ? 'walking' : slot.turnBase
+    const w = stepTurnWeight(slot.turnStep, input.turnRate ?? 0, base, stepDt, this.motion)
+    slot.turnStep = w
+    let action = slot.turnAction
+    if (w <= 0) {
+      if (action && slot.turnPlaying) action.stop()
+      slot.turnPlaying = false
+      return
+    }
+    if (!action) {
+      const walk = clips.get('walk')
+      if (!walk) return
+      action = mixer.clipAction(turnStepClip(walk))
+      action.setLoop(THREE.LoopRepeat, Infinity)
+      slot.turnAction = action
+    }
+    if (!slot.turnPlaying) {
+      action.reset()
+      // Start just before a foot leaves the ground, at this person's own side.
+      action.time = (slot.seed % 2 === 0 ? 0.05 : 0.55) * action.getClip().duration
+      action.play()
+      slot.turnPlaying = true
+    }
+    action.setEffectiveTimeScale(TURN_STEP_TIME_SCALE)
+    action.setEffectiveWeight(w)
   }
 
   private applyAnimation(
@@ -1129,6 +1251,7 @@ export class CharacterPeople implements PersonVisualSystem {
           if (paused) {
             mixer.stopAllAction()
             slot.currentAction = null
+            slot.turnPlaying = false
           }
           if (loops) {
             action.setLoop(THREE.LoopRepeat, Infinity)
@@ -1142,6 +1265,11 @@ export class CharacterPeople implements PersonVisualSystem {
           action.reset()
           // People do not all breathe, type or step in sync: each starts a loop at
           // their own phase; walk <-> carry_walk keeps the stride going.
+          // P12-T15: crossing between seated and standing bends the trunk forward.
+          if (!paused && this.motion > 0 && slot.currentClip !== null && isSeatedClip(slot.currentClip) !== isSeatedClip(targetName)) {
+            slot.sitLeanTotal = crossfadeSeconds(slot.currentClip, targetName) * 1.2
+            slot.sitLeanT = 0
+          }
           const previous = slot.currentAction
           action.time = clipStartPhase(
             targetName,
@@ -1172,8 +1300,27 @@ export class CharacterPeople implements PersonVisualSystem {
           // holds the neck still leaves last frame's turn in place. Take it out first, or
           // the turns add up and the head spins.
           slot.headBone?.quaternion.copy(slot.neckPose)
+          slot.spineBone?.quaternion.copy(slot.spinePose)
+          this.applyTurnSteps(slot, mixer, clips, input, stepDt)
           mixer.update(stepDt)
           if (slot.headBone) slot.neckPose.copy(slot.headBone.quaternion)
+          if (slot.spineBone) slot.spinePose.copy(slot.spineBone.quaternion)
+          if (slot.sitLeanTotal > 0) {
+            slot.sitLeanT += stepDt
+            const progress = slot.sitLeanT / slot.sitLeanTotal
+            if (progress >= 1 || this.motion === 0) slot.sitLeanTotal = 0
+            const lean = sitLeanAt(progress, this.motion)
+            if (slot.spineBone && lean > 1e-4) pitchBone(slot.spineBone, slot.wrapper, lean)
+            // Blended knees do not match the blended hip height, so the feet would
+            // dip through the floor halfway: carry the body by what they are short.
+            let sunk = 0
+            for (const foot of slot.feet) {
+              const above = foot.bone.getWorldPosition(TMP_FOOT).y - slot.wrapper.position.y + slot.seatY
+              sunk = Math.max(sunk, foot.restY * slot.heightScale - above)
+            }
+            slot.footLift = sunk * sitFootWeight(progress, this.motion)
+            slot.wrapper.position.y = input.y + slot.seatY + slot.footLift
+          }
           // The head leads a turn, on top of the pose the mixer wrote.
           const lead = headLead(input.turnRate ?? 0, input.moveSpeed ?? 0, this.motion)
           slot.headTurn += (lead - slot.headTurn) * (1 - Math.exp(-9 * stepDt))
@@ -1357,6 +1504,19 @@ export class CharacterPeople implements PersonVisualSystem {
 }
 
 /** The neck (or head) bone the procedural head lead turns. */
+const turnStepClips = new WeakMap<THREE.AnimationClip, THREE.AnimationClip>()
+
+/** One copy of the walk clip for the turn steps, shared by everyone. */
+function turnStepClip(walk: THREE.AnimationClip): THREE.AnimationClip {
+  let clip = turnStepClips.get(walk)
+  if (!clip) {
+    clip = walk.clone()
+    clip.name = 'walk_turn_steps'
+    turnStepClips.set(walk, clip)
+  }
+  return clip
+}
+
 function findNeckBone(mesh: THREE.Object3D): THREE.Bone | null {
   const skinned = mesh as THREE.SkinnedMesh
   const bones = skinned.skeleton?.bones
@@ -1375,6 +1535,22 @@ function turnBone(bone: THREE.Bone, angle: number): void {
   if (!parent) return
   parent.getWorldQuaternion(TMP_PARENT_QUAT)
   TMP_UP.set(0, 1, 0).applyQuaternion(TMP_PARENT_QUAT.invert())
+  TMP_TURN_QUAT.setFromAxisAngle(TMP_UP, angle)
+  bone.quaternion.premultiply(TMP_TURN_QUAT)
+}
+
+function findBone(mesh: THREE.Object3D, name: string): THREE.Bone | null {
+  const bones = (mesh as THREE.SkinnedMesh).skeleton?.bones
+  return bones?.find((b) => b.name === name) ?? null
+}
+
+/** Tip a bone forward (positive angle) about the body's left-right axis, like `turnBone`. */
+function pitchBone(bone: THREE.Bone, body: THREE.Object3D, angle: number): void {
+  const parent = bone.parent
+  if (!parent) return
+  parent.getWorldQuaternion(TMP_PARENT_QUAT)
+  body.getWorldQuaternion(TMP_BODY_QUAT)
+  TMP_UP.set(1, 0, 0).applyQuaternion(TMP_BODY_QUAT).applyQuaternion(TMP_PARENT_QUAT.invert())
   TMP_TURN_QUAT.setFromAxisAngle(TMP_UP, angle)
   bone.quaternion.premultiply(TMP_TURN_QUAT)
 }

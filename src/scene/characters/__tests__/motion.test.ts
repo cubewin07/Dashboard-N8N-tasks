@@ -20,6 +20,14 @@ import {
   FIDGETS_STANDING,
   fidgetsFor,
   stepFidget,
+  stepTurnWeight,
+  isSeatedClip,
+  SIT_LEAN_RAD,
+  sitFootWeight,
+  sitLeanAt,
+  TURN_STEP_FROM,
+  TURN_STEP_FULL,
+  TURN_STEP_MAX,
 } from '../motion'
 
 describe('holdLocomotion', () => {
@@ -232,5 +240,63 @@ describe('fidgets (P12-T11)', () => {
     expect(stepFidget(st, 7, 'walk', 0.1, 1, dur)).toBeNull()
     expect(st.clip).toBeNull()
     expect(run(9, 'idle', 120, 0.1, 0)).toEqual([])
+  })
+})
+
+describe('P12-T14 turn steps', () => {
+  const settle = (rate: number, base: string, motion = 1, seconds = 2): number => {
+    let w = 0
+    for (let t = 0; t < seconds; t += 1 / 30) w = stepTurnWeight(w, rate, base, 1 / 30, motion)
+    return w
+  }
+
+  it('stays still for a glance, steps fully for a fast turn, either way round', () => {
+    expect(settle(TURN_STEP_FROM * 0.9, 'idle')).toBe(0)
+    expect(settle(TURN_STEP_FULL, 'idle')).toBeCloseTo(TURN_STEP_MAX, 3)
+    expect(settle(-TURN_STEP_FULL * 2, 'elevator_wait')).toBeCloseTo(TURN_STEP_MAX, 3)
+    const mid = settle((TURN_STEP_FROM + TURN_STEP_FULL) / 2, 'stand_talk_a')
+    expect(mid).toBeGreaterThan(0.3 * TURN_STEP_MAX)
+    expect(mid).toBeLessThan(0.7 * TURN_STEP_MAX)
+  })
+
+  it('never steps while walking, seated, holding something or fidgeting', () => {
+    for (const base of ['walking', 'sit_idle', 'holding', 'fidget', 'drink']) {
+      expect(settle(10, base)).toBe(0)
+    }
+  })
+
+  it('eases in fast and out slower, lands on 0, holds while paused, and is off for reduced motion', () => {
+    const up = stepTurnWeight(0, 10, 'idle', 0.1, 1)
+    expect(up).toBeGreaterThan(0.6 * TURN_STEP_MAX)
+    const down = stepTurnWeight(TURN_STEP_MAX, 0, 'idle', 0.1, 1)
+    expect(TURN_STEP_MAX - down).toBeLessThan(up)
+    let w = 1
+    for (let t = 0; t < 3; t += 1 / 30) w = stepTurnWeight(w, 0, 'idle', 1 / 30, 1)
+    expect(w).toBe(0)
+    expect(stepTurnWeight(0.5, 10, 'idle', 0, 1)).toBe(0.5)
+    expect(stepTurnWeight(0.5, 10, 'idle', 0.1, 0)).toBe(0)
+  })
+})
+
+describe('P12-T15 sitting down and getting up', () => {
+  it('leans forward halfway and is upright at both ends', () => {
+    expect(sitLeanAt(0, 1)).toBe(0)
+    expect(sitLeanAt(1, 1)).toBe(0)
+    expect(sitLeanAt(0.5, 1)).toBeCloseTo(SIT_LEAN_RAD, 6)
+    expect(sitLeanAt(0.1, 1)).toBeLessThan(sitLeanAt(0.3, 1))
+    expect(sitLeanAt(0.5, 0)).toBe(0)
+  })
+
+  it('keeps the feet on the floor in between only', () => {
+    expect(sitFootWeight(0, 1)).toBe(0)
+    expect(sitFootWeight(1, 1)).toBe(0)
+    for (const p of [0.2, 0.5, 0.8]) expect(sitFootWeight(p, 1)).toBe(1)
+    expect(sitFootWeight(0.5, 0)).toBe(0)
+  })
+
+  it('knows seated clips from standing ones', () => {
+    expect(isSeatedClip('sit_type')).toBe(true)
+    expect(isSeatedClip('walk')).toBe(false)
+    expect(isSeatedClip(null)).toBe(false)
   })
 })

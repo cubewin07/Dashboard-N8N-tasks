@@ -5,9 +5,8 @@
   "bases": {
     "female": {
       "file": "models/wardrobe/top_vest_knit_01_f.glb",
-      "tris": 716,
+      "tris": 748,
       "hideRegions": [
-        "chest",
         "belly",
         "upper_arm_l",
         "upper_arm_r",
@@ -21,7 +20,7 @@
     },
     "male": {
       "file": "models/wardrobe/top_vest_knit_01_m.glb",
-      "tris": 716,
+      "tris": 748,
       "hideRegions": [
         "chest",
         "belly",

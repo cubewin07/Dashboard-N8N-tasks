@@ -293,6 +293,57 @@ describe('CharacterVisual / CharacterPeople (P07b-T09, T13)', () => {
     system.dispose()
   })
 
+  it('P12-T16: only people near the camera, followed or selected get the rounded body, a few frames apart', async () => {
+    const calls: string[] = []
+    const system = new CharacterPeople(
+      makeTestDeps({
+        assembleFn: (input: AssembleCharacterInput) => {
+          const result = assembleCharacter(input)
+          return {
+            ...result,
+            setRounded(on: boolean) {
+              calls.push(on ? 'on' : 'off')
+              result.setRounded(on)
+            },
+          }
+        },
+      }),
+    )
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500)
+    const look = (z: number): void => {
+      camera.position.set(0, 1, z)
+      camera.lookAt(0, 1, 0)
+      system.setCamera(camera)
+    }
+    const inputs = [makeInput('emp_a' as EmployeeId), makeInput('emp_b' as EmployeeId)]
+    look(40)
+    for (let i = 0; i < 4; i += 1) {
+      system.sync(inputs, 2, 1 / 60)
+      await flushPromises()
+    }
+    expect(system.getDebugSnapshot().assembled).toBe(2)
+    expect(calls).toEqual([])
+
+    look(5)
+    system.sync(inputs, 2, 1 / 60)
+    expect(calls).toEqual(['on'])
+    system.sync(inputs, 2, 1 / 60)
+    expect(calls).toEqual(['on']) // the next one waits a few frames
+    for (let i = 0; i < 5; i += 1) system.sync(inputs, 2, 1 / 60)
+    expect(calls).toEqual(['on', 'on'])
+
+    // Between the two distances nothing changes; past the outer one the followed person keeps it.
+    look(16)
+    system.sync(inputs, 2, 1 / 60)
+    expect(calls).toHaveLength(2)
+    inputs[0]!.followed = true
+    look(40)
+    system.sync(inputs, 2, 1 / 60)
+    expect(calls).toEqual(['on', 'on', 'off'])
+    system.dispose()
+    expect(calls).toEqual(['on', 'on', 'off', 'off'])
+  })
+
   it('R12: 50 appearance swaps on an employee disposes all 50 old geometries without leaking', async () => {
     let customDisposeCount = 0
     const activeGeometries = new Set<THREE.BufferGeometry>()

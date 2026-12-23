@@ -28,6 +28,7 @@ import bmesh
 from mathutils import Vector
 
 from items_skinned import register
+from lib import collar as neck_collar
 from lib.garments import add_quad, ensure_outward_normals, paint_faces
 
 N = 16
@@ -307,12 +308,20 @@ def _torso(
                           neck_ring=neck_ring, collar_ring=None)
 
     # Collars
+    gap = {11, 12} if (r_v is not None and v.get("open", True)) else set()
+
+    def lined(edge, sw=swatch, tn=tint):
+        neck_collar.line(g.bm, lambda co: g.v(co, "torso"), lambda vs: g.q(vs, sw, tn, 0.76), edge, gap)
+
+    neck_collar.remember(g.bm, top=neck_ring)
+    if collar is None or collar["kind"] == "hood":
+        lined(neck_ring)
     if collar is not None:
         kind = collar["kind"]
         csw = collar.get("swatch", swatch)
         ctn = collar.get("tint", tint)
         csh = collar.get("shade", 0.9)
-        skip_cols = {11, 12} if (r_v is not None and v.get("open", True)) else set()
+        skip_cols = gap
         cring = []
         if kind in ("stand", "rib"):
             h = collar.get("h", 0.03)
@@ -335,7 +344,8 @@ def _torso(
                 ang = TAU * c / N
                 frontness = max(0.0, -math.sin(ang))
                 p = Vector((base.x * 1.07, base.y * 1.08 - frontness * 0.006, base.z + (0.014 if frontness < 0.3 else 0.010)))
-                cring.append(g.v(p, "collar", req=0.006))
+                # "torso": the bones of the cloth it lies on, or the two drift apart in a pose
+                cring.append(g.v(p, "torso", req=0.006))
         if cring:
             for c in range(N):
                 if c in skip_cols:
@@ -344,6 +354,12 @@ def _torso(
                 zmid = 0.5 * (neck_ring[c].co.z + cring[c].co.z)
                 g.q((neck_ring[c], neck_ring[c2], cring[c2], cring[c]), csw, ctn, csh, ref=Vector((0.0, 0.0, zmid)))
             out.collar_ring = cring
+            if kind not in ("rib", "stand"):  # these stay close to or wide of the neck: a lining would cut into large bodies
+                lined(cring, csw, ctn)
+            if kind == "roll":
+                neck_collar.remember(g.bm, rim=cring, rim_out=collar.get("out", 0.010), rim_up=collar.get("h", 0.018))
+            elif kind in ("stand", "rib"):
+                neck_collar.remember(g.bm, even=False)  # these rings are fitted to the neck as they are
         if kind == "shirt":
             flap = []
             for c in range(N):
@@ -351,7 +367,8 @@ def _torso(
                 ang = TAU * c / N
                 drop = 0.022 + (0.018 if c in (11, 13) else 0.0)
                 o = Vector((math.cos(ang), math.sin(ang), 0.0)) * 0.010
-                flap.append(g.v(Vector((cv.x + o.x, cv.y + o.y, cv.z - drop)), "collar"))
+                flap.append(g.v(Vector((cv.x + o.x, cv.y + o.y, cv.z - drop)), "torso"))
+            neck_collar.remember(g.bm, stand=cring, flap=flap)
             for c in range(N):
                 if c in (11, 12) or c in skip_cols:
                     continue

@@ -9,7 +9,7 @@ from mathutils import Matrix, Vector
 
 from lib import charexport, palette
 from lib.rigid_common import *  # noqa: F403  (helpers + BodyProbe)
-from lib.rigid_common import _add_prism_lock, _make_closed_cap_shell, _paint_hair_faces, _weld_doubles, _cranium_ring_point, _cranium_ray_surface, _dir_from_theta_phi, _torso_surface_point, _bounds  # noqa: F401
+from lib.rigid_common import _add_prism_lock, _crown_ring, _hairline_z, _refine_rings, _split_fan, _unfold_rings, _make_closed_cap_shell, _paint_hair_faces, _weld_doubles, _cranium_ring_point, _cranium_ray_surface, _dir_from_theta_phi, _torso_surface_point, _bounds  # noqa: F401
 from items_rigid import register
 
 
@@ -22,7 +22,7 @@ def build_hair_short_01(probe: BodyProbe) -> bmesh.types.BMesh:
     ear_front = min(probe.ear_l.ymin, probe.ear_r.ymin)
     face_edge_x = max(abs(probe.brow_l.xmax), abs(probe.brow_r.xmin))
 
-    n = 14
+    n = 28
     # Latitude profile on cranium: rings from upper crown down to lower hairline
     z_crown_ring = hb.cz + 0.62 * (hb.zmax - hb.cz)
     z_upper_ring = hb.cz + 0.34 * (hb.zmax - hb.cz)
@@ -35,7 +35,6 @@ def build_hair_short_01(probe: BodyProbe) -> bmesh.types.BMesh:
         th = 2.0 * math.pi * i / n
         c = math.cos(th)       # +1 = front (-Y), -1 = back (+Y)
         s = math.sin(th)       # +1 = left (+X), -1 = right (-X)
-        side = abs(s)
 
         # Asymmetric slight top part puff (+X slightly fuller)
         part_bump = 0.005 * max(0.0, s) + 0.004 * max(0.0, c)
@@ -56,29 +55,23 @@ def build_hair_short_01(probe: BodyProbe) -> bmesh.types.BMesh:
         rings_in[2].append(_cranium_ring_point(probe, th, z2, 0.0055))
 
         # Ring 3: carved hairline (above brows at front, notched over ears, tapered to nape)
-        if c > 0.35:
-            # Forehead fringe hairline safely above brow tops
-            z3 = brow_top + 0.0065 + 0.006 * max(0.0, s)
-            off3 = 0.018
-        elif side > 0.55 and c > -0.45:
-            # Side temples notch neatly above ears; slight sideburn drop in front of ear
-            in_front = max(0.0, (c + 0.15) / 0.50)
-            z3 = ear_top + 0.004 - 0.018 * min(1.0, in_front) * (1.0 - max(0.0, (side - 0.7) * 0.6))
-            off3 = 0.013
-        else:
-            # Back nape taper
-            z3 = ear_bot - 0.010
-            off3 = 0.014
-        # Clamp bottom hairline above chin
+        z3, nape = _hairline_z(th, front=brow_top + 0.0065, sideburn=ear_top - 0.010, ear=ear_top + 0.004,
+                               nape=ear_bot - 0.010)
+        front = max(0.0, min(1.0, (c - 0.2) / 0.45))
+        off3 = 0.018 * front + 0.013 * (1.0 - front)
+        off3 += (0.0062 - off3) * nape  # thins out into the neck
         z3 = max(z3, hb.zmin + 0.015)
         rings_out[3].append(_cranium_ring_point(probe, th, z3, off3))
         rings_in[3].append(_cranium_ring_point(probe, th, z3 + 0.003, 0.005))
 
+    rings_out, rings_in = _unfold_rings(probe, rings_out), _unfold_rings(probe, rings_in)
+    rings_out[:1] = _crown_ring(probe, rings_out[0])
+    rings_in[:1] = _crown_ring(probe, rings_in[0])
     p_top, n_top = _cranium_ray_surface(probe, Vector((0.0, 0.0, 1.0)))
     crown_out = p_top + n_top * 0.025 + Vector((0.005, -0.004, 0.0))
     crown_in = p_top + n_top * 0.0055
 
-    bm, top_faces = _make_closed_cap_shell(probe, rings_out, rings_in, crown_out, crown_in)
+    bm, top_faces = _make_closed_cap_shell(probe, _refine_rings(probe, rings_out), _refine_rings(probe, rings_in), crown_out, crown_in)
 
     # Add 3 chunky swept fringe blocks across the upper forehead (all above brow_top + 6 mm)
     fringe_faces: list[bmesh.types.BMFace] = []
@@ -187,9 +180,11 @@ def build_hair_bob_01(probe: BodyProbe) -> bmesh.types.BMesh:
             u = -t_norm  # 0 at ear_mid -> 1 at bob_bot_z
             z = probe.head_center.z * (1.0 - u) + bob_bot_z * u
             eq_p, eq_n = _cranium_ray_surface(probe, Vector((s, -c, 0.0)).normalized())
-            r_base = max(math.hypot(eq_p.x, eq_p.y - probe.head_center.y), ear_half_w * abs(s) + hb.ymax * abs(c))
-            # Outward bell flare mid-cheek, subtle tuck-in at hem
-            bell = 0.036 * (1.0 - 0.30 * u) + 0.008 * math.sin(u * math.pi)
+            # An ellipse through ear and back (adding the two swelled the diagonals into a cone)
+            ellipse = 1.0 / math.hypot(s / ear_half_w, c / hb.ymax)
+            r_base = max(math.hypot(eq_p.x, eq_p.y - probe.head_center.y), ellipse)
+            # Slight fullness at the cheek, then the hem curls in
+            bell = 0.030 + 0.010 * math.sin(u * math.pi) - 0.014 * u * u
             if is_inner:
                 bell = 0.014 * (1.0 - 0.25 * u)
             rad_dir = Vector((s, -c, 0.0)).normalized()
@@ -204,11 +199,10 @@ def build_hair_bob_01(probe: BodyProbe) -> bmesh.types.BMesh:
     outer_grid = [[bm.verts.new(_bob_xy_z(th, t, False)) for th in thetas] for _, t in v_levels]
     inner_grid = [[bm.verts.new(_bob_xy_z(th, t, True)) for th in thetas] for _, t in v_levels]
 
-    # Top crown crest rounded smoothly over the top ring (no pointed pyramid tip)
-    crown_z = sum(v.co.z for v in outer_grid[0]) / len(outer_grid[0]) + 0.004
-    crown_in_z = sum(v.co.z for v in inner_grid[0]) / len(inner_grid[0]) + 0.0025
-    top_center_out = bm.verts.new(Vector((0.0, probe.head_center.y + 0.004, crown_z)))
-    top_center_in = bm.verts.new(Vector((0.0, probe.head_center.y + 0.004, crown_in_z)))
+    # Crown tips on the skull (see hair_long_01)
+    p_top, n_top = _cranium_ray_surface(probe, Vector((0.0, 0.0, 1.0)))
+    top_center_out = bm.verts.new(p_top + n_top * 0.022)
+    top_center_in = bm.verts.new(p_top + n_top * 0.0055)
 
     # Loft outer skin & inner lining along the 280 deg curtain
     for r0, r1 in zip(outer_grid, outer_grid[1:]):
@@ -266,6 +260,8 @@ def build_hair_bob_01(probe: BodyProbe) -> bmesh.types.BMesh:
         bm.faces.new((bang_bot_in[k], bang_bot_in[k + 1], bang_bot_out[k + 1], bang_bot_out[k]))
         bm.faces.new((bang_top_in[k], bang_top_in[k + 1], bang_bot_in[k + 1], bang_bot_in[k]))
         bm.faces.new((top_center_in, bang_top_in[k + 1], bang_top_in[k]))
+    _split_fan(bm, probe, top_center_out)
+    _split_fan(bm, probe, top_center_in)
 
     _weld_doubles(bm, 1e-4)
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
@@ -371,10 +367,11 @@ def build_hair_long_01(probe: BodyProbe) -> bmesh.types.BMesh:
     outer_grid = [[bm.verts.new(_long_pt(th, st, False)) for th in thetas] for st in stages]
     inner_grid = [[bm.verts.new(_long_pt(th, st, True)) for th in thetas] for st in stages]
 
-    crown_out_z = sum(v.co.z for v in outer_grid[0]) / len(outer_grid[0]) + 0.004
-    crown_in_z = sum(v.co.z for v in inner_grid[0]) / len(inner_grid[0]) + 0.0025
-    crown_out = bm.verts.new(Vector((0.0, probe.head_center.y + 0.004, crown_out_z)))
-    crown_in = bm.verts.new(Vector((0.0, probe.head_center.y + 0.004, crown_in_z)))
+    # On the skull: an average of the ring heights ends up under the scalp, and the clearance
+    # pass then pushed the lining's tip above the outer one.
+    p_top, n_top = _cranium_ray_surface(probe, Vector((0.0, 0.0, 1.0)))
+    crown_out = bm.verts.new(p_top + n_top * 0.022)
+    crown_in = bm.verts.new(p_top + n_top * 0.0055)
 
     for r0, r1 in zip(outer_grid, outer_grid[1:]):
         for k in range(cols - 1):
@@ -416,6 +413,8 @@ def build_hair_long_01(probe: BodyProbe) -> bmesh.types.BMesh:
         bm.faces.new((b_bot_i[k], b_bot_i[k + 1], b_bot_o[k + 1], b_bot_o[k]))
         bm.faces.new((b_top_i[k], b_top_i[k + 1], b_bot_i[k + 1], b_bot_i[k]))
         bm.faces.new((crown_in, b_top_i[k + 1], b_top_i[k]))
+    _split_fan(bm, probe, crown_out)
+    _split_fan(bm, probe, crown_in)
 
     _weld_doubles(bm, 1e-4)
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
@@ -437,14 +436,13 @@ def build_hair_bun_01(probe: BodyProbe) -> bmesh.types.BMesh:
     ear_top = max(probe.ear_l.zmax, probe.ear_r.zmax)
     ear_bot = min(probe.ear_l.zmin, probe.ear_r.zmin)
 
-    n = 14
+    n = 28
     rings_out: list[list[Vector]] = [[] for _ in range(4)]
     rings_in: list[list[Vector]] = [[] for _ in range(4)]
 
     for i in range(n):
         th = 2.0 * math.pi * i / n
         c = math.cos(th)
-        side = abs(math.sin(th))
 
         p0, n0 = _cranium_ray_surface(probe, _dir_from_theta_phi(th, math.radians(52)))
         rings_out[0].append(p0 + n0 * 0.0115)
@@ -454,29 +452,26 @@ def build_hair_bun_01(probe: BodyProbe) -> bmesh.types.BMesh:
         rings_out[1].append(p1 + n1 * 0.0115)
         rings_in[1].append(p1 + n1 * 0.005)
 
-        z2 = brow_top + 0.022 if c >= 0 else hb.cz - 0.008 * (-c)
+        z2 = brow_top + 0.022 - 0.030 * max(0.0, -c)
         rings_out[2].append(_cranium_ring_point(probe, th, z2, 0.0095))
         rings_in[2].append(_cranium_ring_point(probe, th, z2, 0.005))
 
-        if c > 0.35:
-            z3 = brow_top + 0.0075
-            off3 = 0.008
-        elif side > 0.55 and c > -0.45:
-            # Sweep neatly above ears so ears stay fully visible
-            z3 = ear_top + 0.005
-            off3 = 0.0095
-        else:
-            z3 = ear_bot - 0.004
-            off3 = 0.010
+        # Swept neatly above the ears so they stay fully visible
+        z3, nape = _hairline_z(th, front=brow_top + 0.0075, sideburn=ear_top + 0.003, ear=ear_top + 0.005,
+                               nape=ear_bot - 0.004)
+        off3 = 0.0085 + (0.0062 - 0.0085) * nape
         z3 = max(z3, hb.zmin + 0.016)
         rings_out[3].append(_cranium_ring_point(probe, th, z3, off3))
         rings_in[3].append(_cranium_ring_point(probe, th, z3 + 0.002, 0.0048))
 
+    rings_out, rings_in = _unfold_rings(probe, rings_out), _unfold_rings(probe, rings_in)
+    rings_out[:1] = _crown_ring(probe, rings_out[0])
+    rings_in[:1] = _crown_ring(probe, rings_in[0])
     p_top, n_top = _cranium_ray_surface(probe, Vector((0.0, 0.0, 1.0)))
     crown_out = p_top + n_top * 0.0115
     crown_in = p_top + n_top * 0.005
 
-    bm, _ = _make_closed_cap_shell(probe, rings_out, rings_in, crown_out, crown_in)
+    bm, _ = _make_closed_cap_shell(probe, _refine_rings(probe, rings_out), _refine_rings(probe, rings_in), crown_out, crown_in)
 
     # Bold high-back bun oriented along upper-back diagonal (+Y, +Z) so it silhouettes strongly
     bun_dir = Vector((0.0, 0.72, 0.69)).normalized()
@@ -632,7 +627,7 @@ def build_glasses_round_01(probe: BodyProbe) -> bmesh.types.BMesh:
             ])
         _add_prism_lock(bm, arm_rings)
 
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    recalc_outward(bm, faces=bm.faces[:])
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     # Tintable frame per CHARACTER-PIPELINE §3 + glasses.json: UV on `white`, R=1 primary tint
     charexport.paint_palette(bm, bm.faces[:], "white")
@@ -707,7 +702,7 @@ def build_neck_necklace_01(probe: BodyProbe) -> bmesh.types.BMesh:
         for j in range(4):
             j2 = (j + 1) % 4
             chain_faces.append(bm.faces.new((r0[j], r0[j2], r1[j2], r1[j])))
-    bmesh.ops.recalc_face_normals(bm, faces=chain_faces)
+    recalc_outward(bm, faces=chain_faces)
 
     # Medallion pendant resting cleanly along front sternum/bust slope above bandeau top
     p_front_top = centers[0]
@@ -743,7 +738,7 @@ def build_neck_necklace_01(probe: BodyProbe) -> bmesh.types.BMesh:
         ],
     ]
     bail_faces = _add_prism_lock(bm, bail_rings)
-    bmesh.ops.recalc_face_normals(bm, faces=bail_faces)
+    recalc_outward(bm, faces=bail_faces)
 
     # Bold faceted octagonal medallion with rich dark-gold bezel around a luminous raised crest
     oct_pts = [
@@ -777,7 +772,7 @@ def build_neck_necklace_01(probe: BodyProbe) -> bmesh.types.BMesh:
         pend_faces.append(fc)
         crest_faces.append(fc)
 
-    bmesh.ops.recalc_face_normals(bm, faces=pend_faces)
+    recalc_outward(bm, faces=pend_faces)
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
 
     # Keep `gold` across chain + bezel + back for crisp contrast against `skin_01`,

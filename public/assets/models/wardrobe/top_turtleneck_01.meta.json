@@ -35,5 +35,6 @@
       "bodyLimits": {},
       "maxPenetrationMm": 4.18
     }
-  }
+  },
+  "highNeck": true
 }
