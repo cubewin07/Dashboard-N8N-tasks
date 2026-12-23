@@ -30,6 +30,39 @@ ITEMS = [
 ]
 
 
+def recalc_outward(bm: bmesh.types.BMesh, faces) -> None:
+    """``recalc_face_normals``, then flip every closed shell that came out inside out.
+
+    Blender guesses the outside from one extreme face. On a double-walled shell (a hair cap
+    with its lining) that guess is often the lining, and the app then draws the inside of the
+    hair. The signed volume of a closed shell has no such doubt: negative = inside out.
+    """
+    faces = [f for f in faces if f.is_valid]
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    todo = set(faces)
+    while todo:
+        shell = [todo.pop()]
+        closed = True
+        for f in shell:  # grows while walking
+            for e in f.edges:
+                if len(e.link_faces) != 2:
+                    closed = False
+                for g in e.link_faces:
+                    if g in todo:
+                        todo.discard(g)
+                        shell.append(g)
+        if not closed:
+            continue
+        o = shell[0].verts[0].co
+        volume = 0.0
+        for f in shell:
+            vs = [v.co - o for v in f.verts]
+            for k in range(1, len(vs) - 1):
+                volume += vs[0].dot(vs[k].cross(vs[k + 1]))
+        if volume < 0.0:
+            bmesh.ops.reverse_faces(bm, faces=shell)
+
+
 @dataclass
 class BoxBounds:
     xmin: float
@@ -117,7 +150,7 @@ def _extract_region_subbmesh(src_bm: bmesh.types.BMesh, mat_idx: int, col_layer,
             dst.faces.new(new_vs)
         except ValueError:
             pass
-    bmesh.ops.recalc_face_normals(dst, faces=dst.faces[:])
+    recalc_outward(dst, faces=dst.faces[:])
     return dst
 
 
@@ -154,7 +187,7 @@ def _bmesh_from_vert_subset(verts: list[bmesh.types.BMVert], src_bm: bmesh.types
                 dst.faces.new([vmap[v] for v in f.verts])
             except ValueError:
                 pass
-    bmesh.ops.recalc_face_normals(dst, faces=dst.faces[:])
+    recalc_outward(dst, faces=dst.faces[:])
     return dst
 
 
@@ -409,7 +442,7 @@ def check_face_quads_clear(bm: bmesh.types.BMesh, probe: BodyProbe) -> bool:
 
 def _paint_hair_faces(bm: bmesh.types.BMesh, probe: BodyProbe, hi_pred, shade_lo: float = 0.76, shade_hi: float = 1.0) -> None:
     """Assign `hair_black` / `hair_black_hi` UVs and gradient `COLOR_0` (0, 0, 0, shade)."""
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    recalc_outward(bm, faces=bm.faces[:])
     charexport.ensure_color_layer(bm)
     base_faces = []
     hi_faces = []
@@ -436,7 +469,7 @@ def _paint_hair_faces(bm: bmesh.types.BMesh, probe: BodyProbe, hi_pred, shade_lo
 
 def _weld_doubles(bm: bmesh.types.BMesh, dist: float = 1e-4) -> None:
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=dist)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    recalc_outward(bm, faces=bm.faces[:])
 
 
 def _make_closed_cap_shell(
@@ -483,7 +516,7 @@ def _make_closed_cap_shell(
             i2 = (i + 1) % n
             bm.faces.new((v_crown_in, inner_vs[0][i2], inner_vs[0][i]))
 
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    recalc_outward(bm, faces=bm.faces[:])
     return bm, top_faces
 
 

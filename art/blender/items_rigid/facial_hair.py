@@ -19,7 +19,7 @@ import bmesh
 from mathutils import Vector
 
 from lib import bodyshape
-from lib.rigid_common import BodyProbe, _paint_hair_faces, _signed_scalp_dist, _weld_doubles
+from lib.rigid_common import recalc_outward, BodyProbe, _paint_hair_faces, _signed_scalp_dist, _weld_doubles
 from items_rigid import register
 
 
@@ -154,7 +154,7 @@ def _mouth_overlap(bm: bmesh.types.BMesh, probe: BodyProbe) -> int:
 def _finish(item_id: str, bm: bmesh.types.BMesh, probe: BodyProbe, hi_pred, shade_lo: float = 0.76) -> bmesh.types.BMesh:
     _weld_doubles(bm, 1e-5)
     _push_clear(bm, probe, MIN_CLEAR_M + 0.0002)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    recalc_outward(bm, faces=bm.faces[:])
     _paint_hair_faces(bm, probe, hi_pred, shade_lo=shade_lo)
     tris = sum(len(f.verts) - 2 for f in bm.faces)
     dists = [_skin_dist(probe, p) for p in _samples(bm)]
@@ -394,7 +394,7 @@ def build_facial_hair_beard_01(probe: BodyProbe) -> bmesh.types.BMesh:
     for (a0, a1, a2), (b0, b1, b2) in zip(strip, strip[1:]):
         bm.faces.new((a0, b0, b1, a1))
         bm.faces.new((a1, b1, b2, a2))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    recalc_outward(bm, faces=bm.faces[:])
     for f in bm.faces:
         if (f.calc_center_median() - probe.head_center).dot(f.normal) < 0.0:
             f.normal_flip()

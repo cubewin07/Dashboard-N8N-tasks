@@ -634,7 +634,7 @@ def build_glasses_round_01(probe: BodyProbe) -> bmesh.types.BMesh:
             ])
         _add_prism_lock(bm, arm_rings)
 
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    recalc_outward(bm, faces=bm.faces[:])
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     # Tintable frame per CHARACTER-PIPELINE §3 + glasses.json: UV on `white`, R=1 primary tint
     charexport.paint_palette(bm, bm.faces[:], "white")
@@ -709,7 +709,7 @@ def build_neck_necklace_01(probe: BodyProbe) -> bmesh.types.BMesh:
         for j in range(4):
             j2 = (j + 1) % 4
             chain_faces.append(bm.faces.new((r0[j], r0[j2], r1[j2], r1[j])))
-    bmesh.ops.recalc_face_normals(bm, faces=chain_faces)
+    recalc_outward(bm, faces=chain_faces)
 
     # Medallion pendant resting cleanly along front sternum/bust slope above bandeau top
     p_front_top = centers[0]
@@ -745,7 +745,7 @@ def build_neck_necklace_01(probe: BodyProbe) -> bmesh.types.BMesh:
         ],
     ]
     bail_faces = _add_prism_lock(bm, bail_rings)
-    bmesh.ops.recalc_face_normals(bm, faces=bail_faces)
+    recalc_outward(bm, faces=bail_faces)
 
     # Bold faceted octagonal medallion with rich dark-gold bezel around a luminous raised crest
     oct_pts = [
@@ -779,7 +779,7 @@ def build_neck_necklace_01(probe: BodyProbe) -> bmesh.types.BMesh:
         pend_faces.append(fc)
         crest_faces.append(fc)
 
-    bmesh.ops.recalc_face_normals(bm, faces=pend_faces)
+    recalc_outward(bm, faces=pend_faces)
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
 
     # Keep `gold` across chain + bezel + back for crisp contrast against `skin_01`,

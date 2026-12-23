@@ -1,6 +1,6 @@
 // Validates committed assets (no Blender needed, runs in CI). Fails on: bad name, unregistered
 // file, over tri/size budget, foreign material or texture, >1 UV set, a primitive without the
-// baked AO vertex colours (COLOR_0), missing anchors/nodes,
+// baked AO vertex colours (COLOR_0), a closed surface built inside out, missing anchors/nodes,
 // licence ledger not 1:1, stale manifest. `--strict` also requires every target to exist.
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -54,6 +54,7 @@ for (const file of glbs) {
       err(r, `embedded texture size ${tw}x${th} not allowed (expected 256x256 palette${hasFace ? ' or 512x512 face_atlas' : ''})`)
     }
   }
+  if (i.insideOut.length) err(r, `inside-out surface: ${i.insideOut.join(', ')} (use recalc_outward in the generator)`)
   if (i.maxUvSets > 1) err(r, 'more than one UV set')
   if (i.noVertexColor.length) {
     err(r, `${i.noVertexColor.length} of ${i.primitives} primitive(s) have no COLOR_0 (baked AO) in mesh ${[...new Set(i.noVertexColor)].join(', ')}; rebuild with npm run assets:all`)

@@ -71,7 +71,7 @@ def _grid_shell(bm, top, bot) -> list:
     for s in range(ns - 1):  # both ends
         faces.append(bm.faces.new((tv[0][s], tv[0][s + 1], bv[0][s + 1], bv[0][s])))
         faces.append(bm.faces.new((tv[ni - 1][s], bv[ni - 1][s], bv[ni - 1][s + 1], tv[ni - 1][s + 1])))
-    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    recalc_outward(bm, faces=faces)
     return faces
 
 
@@ -132,7 +132,7 @@ def _box(bm, c: Vector, ax: Vector, ay: Vector, az: Vector, hx: float, hy: float
         [(1, -1, -1), (1, 1, -1), (1, 1, 1), (1, -1, 1)],
     ):
         faces.append(bm.faces.new([vs[q] for q in quad]))
-    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    recalc_outward(bm, faces=faces)
     return faces
 
 
@@ -154,7 +154,7 @@ def _bipyramid(bm, c: Vector, r: float, sides: int = 6, squash: float = 1.0) -> 
         faces.append(bm.faces.new((top, ring_hi[k], ring_hi[k2])))
         faces.append(bm.faces.new((ring_hi[k], ring_lo[k], ring_lo[k2], ring_hi[k2])))
         faces.append(bm.faces.new((bot, ring_lo[k2], ring_lo[k])))
-    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    recalc_outward(bm, faces=faces)
     return faces
 
 
@@ -286,7 +286,7 @@ def _hat_dome(probe: BodyProbe, n: int, specs: list[tuple], crown_extra: float, 
             i2 = (i + 1) % n
             outer.append(bm.faces.new((rings_out[j + 1][i], rings_out[j + 1][i2], rings_out[j][i2], rings_out[j][i])))
             inner.append(bm.faces.new((rings_in[j][i], rings_in[j][i2], rings_in[j + 1][i2], rings_in[j + 1][i])))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    recalc_outward(bm, faces=bm.faces[:])
     return bm, outer, inner, hem, crown_in, crown_out
 
 
@@ -351,7 +351,7 @@ def build_head_cap_01(probe: BodyProbe) -> bmesh.types.BMesh:
     apex = bm.verts.new(hc + Vector((0, 0, 0.007)))
     for k in range(6):
         btn.append(bm.faces.new((ring[k], ring[(k + 1) % 6], apex)))
-    bmesh.ops.recalc_face_normals(bm, faces=btn)
+    recalc_outward(bm, faces=btn)
     _tag(btn, 2)
     _report_hat("cap", bm, probe, inner)
     return _finish(bm, {0: ("white", "primary"), 1: ("white", "primary"), 2: ("white", "accent")}, shade_lo=0.82)
@@ -374,7 +374,7 @@ def build_head_beret_01(probe: BodyProbe) -> bmesh.types.BMesh:
         k2 = (k + 1) % 5
         stalk.append(bm.faces.new((ring_lo[k], ring_lo[k2], ring_hi[k2], ring_hi[k])))
     stalk.append(bm.faces.new(tuple(reversed(ring_hi))))
-    bmesh.ops.recalc_face_normals(bm, faces=stalk)
+    recalc_outward(bm, faces=stalk)
     _tag(stalk, 2)
     _report_hat("beret", bm, probe, inner)
     return _finish(bm, {0: ("white", "primary"), 1: ("white", "primary"), 2: ("white", "accent")}, shade_lo=0.82)
@@ -432,7 +432,7 @@ def build_head_non_la_01(probe: BodyProbe) -> bmesh.types.BMesh:
             i2 = (i + 1) % n
             band_faces[j].append(bm.faces.new((outer_rings[j + 1][i], outer_rings[j + 1][i2], outer_rings[j][i2], outer_rings[j][i])))
             inner_faces.append(bm.faces.new((inner_rings[j][i], inner_rings[j][i2], inner_rings[j + 1][i2], inner_rings[j + 1][i])))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    recalc_outward(bm, faces=bm.faces[:])
     for k, fs in enumerate(band_faces):
         _tag(fs, k)       # 0 outer band, 1 mid band, 2 top band (alternating shades)
     _tag(inner_faces, 3)
@@ -444,7 +444,7 @@ def build_head_non_la_01(probe: BodyProbe) -> bmesh.types.BMesh:
     ap = bm.verts.new(c + Vector((0, 0, 0.012)))
     for k in range(6):
         knob.append(bm.faces.new((rg[k], rg[(k + 1) % 6], ap)))
-    bmesh.ops.recalc_face_normals(bm, faces=knob)
+    recalc_outward(bm, faces=knob)
     _tag(knob, 4)
     # Chin strap: from the inner rim near each ear, outside the ear, under the chin.
     bvhs = [probe.scalp_bvh, probe.torso_bvh, probe.male_torso_bvh]
@@ -536,7 +536,7 @@ def build_head_headband_01(probe: BodyProbe) -> bmesh.types.BMesh:
         for k in range(4):
             k2 = (k + 1) % 4
             faces.append(bm.faces.new((rings[i][k], rings[i][k2], rings[i2][k2], rings[i2][k])))
-    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    recalc_outward(bm, faces=faces)
     _tag(faces, 0)
     return _finish(bm, {0: ("white", "primary")}, shade_lo=0.82)
 
@@ -596,7 +596,7 @@ def _glasses(probe: BodyProbe, outline: list[tuple[float, float]], rim_thick: fl
             for a in range(1, m - 1):
                 lens_faces.append(bm.faces.new((lv[0], lv[a], lv[a + 1])))
             lens_faces.extend([])
-    bmesh.ops.recalc_face_normals(bm, faces=frame_faces)
+    recalc_outward(bm, faces=frame_faces)
     # recalc for lens: face the front (-Y)
     for f in lens_faces:
         if f.normal.y > 0:
@@ -638,7 +638,9 @@ def _glasses(probe: BodyProbe, outline: list[tuple[float, float]], rim_thick: fl
             hw = temple_hw
             rings.append([pt + Vector((-sx * hw * t, 0, -hw * t)), pt + Vector((sx * hw * t, 0, -hw * t)),
                           pt + Vector((sx * hw * t, 0, hw * t)), pt + Vector((-sx * hw * t, 0, hw * t))])
-        _tag(_add_prism_lock(bm, rings), 0)
+        arm = _add_prism_lock(bm, rings)
+        recalc_outward(bm, arm)  # the mirrored arm winds the other way
+        _tag(arm, 0)
     table = {0: ("white", "primary"), 1: (lens_swatch or "white", "none")}
     return _finish(bm, table, shade_lo=0.86)
 
@@ -759,7 +761,7 @@ def _strip_loft(bm, stations: list[tuple[float, float, float, float]], thick: fl
             Vector((xc + hw, yb, z)), Vector((xc - hw, yb, z)),
         ])
     faces = _add_prism_lock(bm, rings)
-    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    recalc_outward(bm, faces=faces)
     return faces
 
 
@@ -916,7 +918,7 @@ def build_neck_bow_tie_01(probe: BodyProbe) -> bmesh.types.BMesh:
             rings.append([c + d * (-rt) + Vector((0, 0, hh)), c + d * rt + Vector((0, 0, hh)),
                           c + d * rt + Vector((0, 0, -hh)), c + d * (-rt) + Vector((0, 0, -hh))])
         wings += _add_prism_lock(bm, rings)
-    bmesh.ops.recalc_face_normals(bm, faces=wings)
+    recalc_outward(bm, faces=wings)
     _tag(wings, 0)
     band = _neck_band(bm, probe, 1.414)
     _tag(band, 0)
@@ -1035,7 +1037,7 @@ def _wrist_band(bm, t: float, r_in: float, thick: float, half_w: float, n: int =
         for i in range(4):
             j = (i + 1) % 4
             faces.append(bm.faces.new((a[i], a[j], b[j], b[i])))
-    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    recalc_outward(bm, faces=faces)
     return faces
 
 
@@ -1055,7 +1057,7 @@ def _cyl(bm, c: Vector, axis: Vector, r: float, half_h: float, sides: int = 8, r
         faces.append(bm.faces.new((lo[k], lo[j], hi[j], hi[k])))
     faces.append(bm.faces.new(list(reversed(lo))))
     faces.append(bm.faces.new(hi))
-    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    recalc_outward(bm, faces=faces)
     return faces
 
 

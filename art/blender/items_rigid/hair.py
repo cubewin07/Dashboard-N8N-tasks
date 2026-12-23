@@ -26,6 +26,7 @@ from mathutils import Vector
 
 from lib import charexport
 from lib.rigid_common import (  # noqa: F401
+    recalc_outward,
     HATCUT_ABOVE_BAND_M,
     BodyProbe,
     _add_prism_lock,
@@ -343,7 +344,7 @@ def _finish(item_id: str, bm: bmesh.types.BMesh, probe: BodyProbe, hi_pred, *, s
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     enforce_scalp_clearance(bm, probe, min_clear_m=min_clear)
     squashed = _band_squash(bm, probe)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    recalc_outward(bm, faces=bm.faces[:])
     _paint_hair_faces(bm, probe, hi_pred, shade_lo=shade_lo)
     if dark_pred is not None:
         col = charexport.ensure_color_layer(bm)
