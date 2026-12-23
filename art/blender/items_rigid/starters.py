@@ -187,9 +187,11 @@ def build_hair_bob_01(probe: BodyProbe) -> bmesh.types.BMesh:
             u = -t_norm  # 0 at ear_mid -> 1 at bob_bot_z
             z = probe.head_center.z * (1.0 - u) + bob_bot_z * u
             eq_p, eq_n = _cranium_ray_surface(probe, Vector((s, -c, 0.0)).normalized())
-            r_base = max(math.hypot(eq_p.x, eq_p.y - probe.head_center.y), ear_half_w * abs(s) + hb.ymax * abs(c))
-            # Outward bell flare mid-cheek, subtle tuck-in at hem
-            bell = 0.036 * (1.0 - 0.30 * u) + 0.008 * math.sin(u * math.pi)
+            # An ellipse through ear and back (adding the two swelled the diagonals into a cone)
+            ellipse = 1.0 / math.hypot(s / ear_half_w, c / hb.ymax)
+            r_base = max(math.hypot(eq_p.x, eq_p.y - probe.head_center.y), ellipse)
+            # Slight fullness at the cheek, then the hem curls in
+            bell = 0.030 + 0.010 * math.sin(u * math.pi) - 0.014 * u * u
             if is_inner:
                 bell = 0.014 * (1.0 - 0.25 * u)
             rad_dir = Vector((s, -c, 0.0)).normalized()

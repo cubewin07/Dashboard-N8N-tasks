@@ -739,12 +739,16 @@ def build_hair_bob_bangs_01(probe: BodyProbe) -> bmesh.types.BMesh:
     for phi in (70.0, 52.0, 36.0):
         rows_o.append([_sph(probe, th, phi, 0.0) for th in fth])
     O, I = [], []
+    # The top row and both ends go under the crown and the curtains: at the same depth they tore.
+    def under(k, off):
+        return 0.012 if k in (0, fcols - 1) else off
+
     for phi in (70.0, 52.0):
-        O.append([_sph(probe, th, phi, 0.024) for th in fth])
+        O.append([_sph(probe, th, phi, 0.012 if phi > 60.0 else under(k, 0.024)) for k, th in enumerate(fth)])
         I.append([_sph(probe, th, phi, 0.0055) for th in fth])
-    O.append([_cranium_ring_point(probe, th, brow_top + 0.022, 0.025) for th in fth])
+    O.append([_cranium_ring_point(probe, th, brow_top + 0.022, under(k, 0.025)) for k, th in enumerate(fth)])
     I.append([_cranium_ring_point(probe, th, brow_top + 0.022, 0.0055) for th in fth])
-    O.append([_cranium_ring_point(probe, th, z_edge, 0.024) for th in fth])
+    O.append([_cranium_ring_point(probe, th, z_edge, under(k, 0.024)) for k, th in enumerate(fth)])
     I.append([_cranium_ring_point(probe, th, z_edge + 0.0015, 0.0060) for th in fth])
     for row in O:
         for q in row:
@@ -850,10 +854,17 @@ def build_hair_long_wavy_01(probe: BodyProbe) -> bmesh.types.BMesh:
     fth = [-ang_open - 0.08 + (2.0 * ang_open + 0.16) * k / (fcols - 1) for k in range(fcols)]
     O, I = [], []
     for phi in (70.0, 52.0):
-        O.append([_sph(probe, th, phi, 0.022 - (0.008 if k == fcols // 2 else 0.0)) for k, th in enumerate(fth)])
+        # Top row and both ends under the crown and the curtains (see hair_bob_bangs_01)
+        O.append([
+            _sph(probe, th, phi, 0.011 if phi > 60.0 or k in (0, fcols - 1) else 0.022 - (0.006 if k == fcols // 2 else 0.0))
+            for k, th in enumerate(fth)
+        ])
         I.append([_sph(probe, th, phi, 0.0055) for th in fth])
     zf = [brow_top + 0.030 + 0.010 * (1.0 - abs(k - fcols // 2) / (fcols // 2)) for k in range(fcols)]
-    O.append([_cranium_ring_point(probe, th, zf[k], 0.020 if k != fcols // 2 else 0.012) for k, th in enumerate(fth)])
+    O.append([
+        _cranium_ring_point(probe, th, zf[k], 0.011 if k in (0, fcols - 1) else 0.012 if k == fcols // 2 else 0.020)
+        for k, th in enumerate(fth)
+    ])
     I.append([_cranium_ring_point(probe, th, zf[k] + 0.002, 0.0055) for k, th in enumerate(fth)])
     _grid_slab(bm, O, I)
 

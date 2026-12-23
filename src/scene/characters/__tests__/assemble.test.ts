@@ -130,14 +130,15 @@ describe('assemble (P07b-T05, T06, T07)', () => {
     // gets one level of curved subdivision) = 4 + 4 + 2 + 6 + 16 = 32.
     expect(triCount(assembled.mesh.geometry)).toBe(32)
 
-    // P12-T16: the close-up copy splits body, top and glasses in four; hair and face stay.
+    // P12-T16: the close-up copy splits body, top and glasses in four, and hair once more
+    // (P12-T19); the face stays.
     const coarse = assembled.mesh.geometry
     const uvBefore = coarse.getAttribute('uv')
     const lastFaceVertex = uvBefore.count - 1
     uvBefore.setXY(lastFaceVertex, 0.123, 0.456)
     ;(coarse.getAttribute('aFade').array as Float32Array).fill(0.4)
     assembled.setRounded(true)
-    expect(triCount(assembled.mesh.geometry)).toBe((4 + 4 + 2) * 4 + 16 + 6)
+    expect(triCount(assembled.mesh.geometry)).toBe((4 + 4 + 2 + 16) * 4 + 6)
     // The face as it is now and the fade carry over, both ways.
     const uvNow = assembled.mesh.geometry.getAttribute('uv')
     expect(uvNow.getX(lastFaceVertex)).toBeCloseTo(0.123, 6)
@@ -147,6 +148,24 @@ describe('assemble (P07b-T05, T06, T07)', () => {
     assembled.setRounded(false)
     expect(assembled.mesh.geometry).toBe(coarse)
     expect(coarse.getAttribute('uv').getX(lastFaceVertex)).toBeCloseTo(0.3, 6)
+    // P12-T19: under a hat the hair stays as it was cut, or it would grow through.
+    const withHat = assembleCharacter({
+      appearance: makeAppearance(),
+      body: { scene: bodyGltf.scene },
+      bodyRegions: bodyMeta.regions,
+      parts: [
+        { id: 'hair_fixture', slot: 'hair', asset: hairGltf.scene, meta: hairMeta as WardrobePartMeta },
+        {
+          id: 'hat_fixture',
+          slot: 'hat',
+          asset: glassesGltf.scene,
+          meta: { ...(glassesMeta as WardrobePartMeta), hairClip: 'crown' },
+        },
+      ],
+    })
+    const hatted = triCount(withHat.mesh.geometry)
+    withHat.setRounded(true)
+    expect(triCount(withHat.mesh.geometry)).toBe((hatted - 4 - 6) * 4 + 4 + 6)
     expect(assembled.mesh).toBeInstanceOf(THREE.SkinnedMesh)
     expect(assembled.mesh.geometry.groups).toHaveLength(0)
     expect(Object.keys(assembled.mesh.geometry.morphAttributes)).toHaveLength(0)

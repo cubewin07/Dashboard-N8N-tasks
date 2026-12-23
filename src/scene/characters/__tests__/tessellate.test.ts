@@ -103,4 +103,14 @@ describe('P12-T13 bulge cap', () => {
       expect(r - Math.SQRT1_2).toBeLessThanOrEqual(Math.min(PN_MAX_BULGE_M, PN_MAX_BULGE_RATIO * Math.SQRT2) + 1e-6)
     }
   })
+
+  it('P12-T19: rounds hair further than cloth, up to its own cap', async () => {
+    const { HAIR_MAX_BULGE_M, PN_MAX_BULGE_M } = await import('../tessellate')
+    const r = 0.1
+    const far = (g: THREE.BufferGeometry): number => Math.max(...radii(g).slice(24)) - r * Math.SQRT1_2
+    const cloth = far(tessellatePN(octahedron(false, r)))
+    const hair = far(tessellatedPart(octahedron(false, r)))
+    expect(cloth).toBeCloseTo(PN_MAX_BULGE_M, 5)
+    expect(hair).toBeCloseTo(HAIR_MAX_BULGE_M, 5)
+  })
 })

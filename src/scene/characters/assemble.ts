@@ -1290,12 +1290,14 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
   }
 
   const toMerge: THREE.BufferGeometry[] = []
-  /** Vertex ranges the close-up copy leaves alone: hair (round already, or under a hat) and the face. */
+  const hatWorn = activeParts.some((p) => p.meta?.hairClip === 'crown')
+  /** Vertex ranges the close-up copy leaves alone: hair cut to fit a hat, and the face. */
   const keepRanges: [number, number][] = []
   const clothes: THREE.BufferGeometry[] = []
   let topGeom: THREE.BufferGeometry | null = null
   let jacketGeom: THREE.BufferGeometry | null = null
   const pushHairRange = (hair: THREE.BufferGeometry): void => {
+    if (!hatWorn) return
     const start = toMerge.reduce((sum, g) => sum + g.getAttribute('position').count, 0)
     keepRanges.push([start, start + hair.getAttribute('position').count])
   }
@@ -1322,7 +1324,6 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
 
   // 2. Wardrobe & accessory parts
   const hairPairs = buildHairUvPairs(appearance.hair.color)
-  const hatWorn = activeParts.some((p) => p.meta?.hairClip === 'crown')
   const material = getSharedCharacterMaterial()
 
   for (const part of activeParts) {
