@@ -347,3 +347,47 @@ export function ensureSmoothNormals(
   smoothVertexShade(geometry, creaseDeg)
   smoothed.add(geometry)
 }
+
+/**
+ * P12-T25: blur one value per vertex over the surface, by distance rather than by
+ * edges, so the result does not depend on how fine the mesh is. Only points that
+ * face a similar way count: the lining of a shell never mixes with its outside.
+ */
+export function spreadOverSurface(geometry: THREE.BufferGeometry, values: Float32Array, radius: number): Float32Array {
+  const P = floats(geometry.getAttribute('position'))
+  const N = floats(geometry.getAttribute('normal'))
+  // Vertices at one place facing one way are one sample.
+  const samples = new Map<string, number>()
+  const first: number[] = []
+  const sampleOf = new Int32Array(values.length)
+  for (let i = 0; i < values.length; i += 1) {
+    const o = i * 3
+    const key = [P[o]!, P[o + 1]!, P[o + 2]!].map((v) => Math.round(v * 1e4)).join() +
+      `|${[N[o]!, N[o + 1]!, N[o + 2]!].map((v) => Math.round(v * 8)).join()}`
+    let at = samples.get(key)
+    if (at === undefined) {
+      at = first.length
+      samples.set(key, at)
+      first.push(i)
+    }
+    sampleOf[i] = at
+  }
+  const blurred = first.map((a) => {
+    let sum = 0
+    let weight = 0
+    for (const b of first) {
+      const dx = P[a * 3]! - P[b * 3]!
+      const dy = P[a * 3 + 1]! - P[b * 3 + 1]!
+      const dz = P[a * 3 + 2]! - P[b * 3 + 2]!
+      const t = 1 - (dx * dx + dy * dy + dz * dz) / (radius * radius)
+      if (t <= 0) continue
+      const facing = N[a * 3]! * N[b * 3]! + N[a * 3 + 1]! * N[b * 3 + 1]! + N[a * 3 + 2]! * N[b * 3 + 2]!
+      if (facing <= 0) continue
+      const w = t * t * facing
+      sum += w * values[b]!
+      weight += w
+    }
+    return weight > 0 ? sum / weight : values[a]!
+  })
+  return Float32Array.from(sampleOf, (at) => blurred[at]!)
+}

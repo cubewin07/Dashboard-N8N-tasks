@@ -22,6 +22,8 @@ export interface TessellateOptions {
   keep?: readonly (readonly [number, number])[]
   /** Largest bulge in metres (default `PN_MAX_BULGE_M`). */
   maxBulge?: number
+  /** Leave surfaces that curve inwards alone (the lining of a hair shell): everywhere, or in these vertex ranges. */
+  convexOnly?: boolean | readonly (readonly [number, number])[]
 }
 
 /** Float copy of an attribute (undoes quantisation), or its own array when it is already one. */
@@ -91,7 +93,7 @@ function blendSkin(index: Uint16Array, weight: Float32Array, a: number, b: numbe
  */
 export function tessellatePN(
   geometry: THREE.BufferGeometry,
-  { flatAt, keep = [], maxBulge = PN_MAX_BULGE_M }: TessellateOptions = {},
+  { flatAt, keep = [], maxBulge = PN_MAX_BULGE_M, convexOnly = false }: TessellateOptions = {},
 ): THREE.BufferGeometry {
   const pos = geometry.getAttribute('position')
   const nrm = geometry.getAttribute('normal')
@@ -104,7 +106,10 @@ export function tessellatePN(
   const triCount = Math.floor((index ? index.count : vCount) / 3)
   const corner = (i: number): number => (index ? index.getX(i) : i)
   const { groupOf } = positionGroups(geometry)
-  const kept = (v: number): boolean => keep.some(([from, to]) => v >= from && v < to)
+  const within = (ranges: readonly (readonly [number, number])[], v: number): boolean =>
+    ranges.some(([from, to]) => v >= from && v < to)
+  const kept = (v: number): boolean => within(keep, v)
+  const isShell = (v: number): boolean => (typeof convexOnly === 'boolean' ? convexOnly : within(convexOnly, v))
 
   // One new point per pair of vertices; pairs at the same two places are the
   // two sides of one edge, and sides that disagree make it a hard edge.
@@ -134,6 +139,13 @@ export function tessellatePN(
     let ox = -(w1 * N[a3]! + w2 * N[b3]!) / 8
     let oy = -(w1 * N[a3 + 1]! + w2 * N[b3 + 1]!) / 8
     let oz = -(w1 * N[a3 + 2]! + w2 * N[b3 + 2]!) / 8
+    // P12-T25: against the normals = the inside of a shell. Bulging it would push
+    // the lining out through the outer surface.
+    if (ox * (N[a3]! + N[b3]!) + oy * (N[a3 + 1]! + N[b3 + 1]!) + oz * (N[a3 + 2]! + N[b3 + 2]!) < 0 && isShell(a)) {
+      ox = 0
+      oy = 0
+      oz = 0
+    }
     const cap = Math.min(maxBulge, PN_MAX_BULGE_RATIO * Math.hypot(dx, dy, dz))
     const len = Math.hypot(ox, oy, oz)
     if (len > cap) {
@@ -230,11 +242,16 @@ export function tessellatePN(
 
 const tessellated = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>()
 
-/** Hair, rounded once per cached source geometry. */
+/** Hair modelled with at least this many triangles is round enough from afar (P12-T25). */
+export const HAIR_FINE_TRIS = 700
+
+/** Hair, rounded once per cached source geometry. Finely modelled hair is returned as it is. */
 export function tessellatedPart(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const count = geometry.getIndex()?.count ?? geometry.getAttribute('position').count
+  if (count / 3 >= HAIR_FINE_TRIS) return geometry
   let out = tessellated.get(geometry)
   if (!out) {
-    out = tessellatePN(geometry, { maxBulge: HAIR_MAX_BULGE_M })
+    out = tessellatePN(geometry, { maxBulge: HAIR_MAX_BULGE_M, convexOnly: true })
     tessellated.set(geometry, out)
   }
   return out

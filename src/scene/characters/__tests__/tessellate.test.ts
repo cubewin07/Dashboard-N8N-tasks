@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { tessellatePN, tessellatedPart } from '../tessellate'
+import { HAIR_FINE_TRIS, tessellatePN, tessellatedPart } from '../tessellate'
 
 /** An octahedron of radius `r` with true sphere normals at its corners, split per face. */
 function octahedron(splitNormals = false, r = 1): THREE.BufferGeometry {
@@ -112,5 +112,35 @@ describe('P12-T13 bulge cap', () => {
     const hair = far(tessellatedPart(octahedron(false, r)))
     expect(cloth).toBeCloseTo(PN_MAX_BULGE_M, 5)
     expect(hair).toBeCloseTo(HAIR_MAX_BULGE_M, 5)
+  })
+})
+
+describe('P12-T25 hair shells', () => {
+  /** The same octahedron seen from inside: reversed triangles, normals to the centre. */
+  function lining(r: number): THREE.BufferGeometry {
+    const g = octahedron(false, r)
+    const n = g.getAttribute('normal')
+    for (let i = 0; i < n.count; i += 1) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i))
+    g.setIndex(Array.from({ length: 24 }, (_, i) => Math.floor(i / 3) * 3 + [0, 2, 1][i % 3]!))
+    return g
+  }
+  const midRadius = (g: THREE.BufferGeometry): number => {
+    const p = g.getAttribute('position')
+    return new THREE.Vector3().fromBufferAttribute(p, 24).length()
+  }
+
+  it('rounds the outside of a shell but leaves its lining where it was', () => {
+    const chord = 0.1 * Math.SQRT1_2
+    expect(midRadius(tessellatedPart(octahedron(false, 0.1)))).toBeGreaterThan(chord + 0.004)
+    expect(midRadius(tessellatedPart(lining(0.1)))).toBeCloseTo(chord, 6)
+    // The close-up copy names the hair by vertex range; other parts still curve in.
+    expect(midRadius(tessellatePN(lining(0.1), { convexOnly: [[0, 24]] }))).toBeCloseTo(chord, 6)
+    expect(midRadius(tessellatePN(lining(0.1), { convexOnly: [[24, 48]] }))).toBeGreaterThan(chord + 0.003)
+  })
+
+  it('returns finely modelled hair as it is', () => {
+    const g = octahedron(false, 0.1)
+    g.setIndex(Array.from({ length: HAIR_FINE_TRIS * 3 }, (_, i) => i % 24))
+    expect(tessellatedPart(g)).toBe(g)
   })
 })

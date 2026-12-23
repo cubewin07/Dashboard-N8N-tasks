@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { bakeMorphGeometry } from '../assemble'
-import { ensureSmoothNormals, smoothCornerValues, smoothCreaseNormals, smoothVertexShade } from '../smoothNormals'
+import { ensureSmoothNormals, smoothCornerValues, smoothCreaseNormals, smoothVertexShade, spreadOverSurface } from '../smoothNormals'
 
 /** Two quads hinged on the x axis, split per face like the Blender exports. */
 function hinge(angleDeg: number): THREE.BufferGeometry {
@@ -114,5 +114,27 @@ describe('P12-T21 body shapes keep smooth normals', () => {
       if (p.getX(i) === 0) expect(Math.abs(n.getX(i))).toBeLessThan(0.6) // 0.89 if flat
       else expect(Math.abs(n.getX(i))).toBeGreaterThan(0.8)
     }
+  })
+})
+
+describe('P12-T25 spreadOverSurface', () => {
+  /** Points 1 cm apart in a row; the last one lies on the first but faces the other way. */
+  const row = (): THREE.BufferGeometry => {
+    const g = new THREE.BufferGeometry()
+    const x = [0, 0.01, 0.02, 0.03, 0.04, 0.05, 0]
+    g.setAttribute('position', new THREE.Float32BufferAttribute(x.flatMap((v) => [v, 0, 0]), 3))
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(x.flatMap((_, i) => [0, i === 6 ? -1 : 1, 0]), 3))
+    return g
+  }
+
+  it('turns a step into a fade', () => {
+    const out = spreadOverSurface(row(), Float32Array.from([1, 1, 1, 0, 0, 0, 0]), 0.03)
+    for (let i = 1; i < 6; i += 1) expect(out[i]!).toBeLessThanOrEqual(out[i - 1]!)
+    expect(out[2]!).toBeLessThan(0.8)
+    expect(out[3]!).toBeGreaterThan(0.2)
+  })
+
+  it('does not mix the two sides of a shell', () => {
+    expect(spreadOverSurface(row(), Float32Array.from([1, 1, 1, 1, 1, 1, 0]), 0.03)[6]).toBe(0)
   })
 })

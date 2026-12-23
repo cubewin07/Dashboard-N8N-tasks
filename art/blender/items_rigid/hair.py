@@ -33,7 +33,12 @@ from lib.rigid_common import (  # noqa: F401
     _cranium_ray_surface,
     _cranium_ring_point,
     _dir_from_theta_phi,
+    _crown_ring,
+    _hairline_z,
     _make_closed_cap_shell,
+    _refine_rings,
+    _split_fan,
+    _unfold_rings,
     _paint_hair_faces,
     _signed_scalp_dist,
     _torso_surface_point,
@@ -103,8 +108,12 @@ def _cap(probe: BodyProbe, n: int, ring_fns, crown_out: float, crown_in: float =
         pts = [fn(th) for th in thetas]
         rings_out.append([p[0] for p in pts])
         rings_in.append([p[1] for p in pts])
+    rings_out, rings_in = _unfold_rings(probe, rings_out), _unfold_rings(probe, rings_in)
+    if len(ring_fns) < 5:
+        rings_out[:1] = _crown_ring(probe, rings_out[0])
+        rings_in[:1] = _crown_ring(probe, rings_in[0])
     p_top, n_top = _cranium_ray_surface(probe, Vector((0.0, 0.0, 1.0)))
-    bm, _top = _make_closed_cap_shell(probe, rings_out, rings_in, p_top + n_top * crown_out, p_top + n_top * crown_in)
+    bm, _top = _make_closed_cap_shell(probe, _refine_rings(probe, rings_out), _refine_rings(probe, rings_in), p_top + n_top * crown_out, p_top + n_top * crown_in)
     return bm
 
 
@@ -158,9 +167,11 @@ def _drape(bm: bmesh.types.BMesh, probe: BodyProbe, thetas: list[float], nlev: i
     O = [[bm.verts.new(pt_fn(th, k, j, False)) for j, th in enumerate(thetas)] for k in range(nlev)]
     I = [[bm.verts.new(pt_fn(th, k, j, True)) for j, th in enumerate(thetas)] for k in range(nlev)]
     cols = len(thetas)
-    hc = probe.head_center
-    c_out = bm.verts.new(Vector((0.0, hc.y + 0.004, sum(v.co.z for v in O[0]) / cols + 0.004)))
-    c_in = bm.verts.new(Vector((0.0, hc.y + 0.004, sum(v.co.z for v in I[0]) / cols + 0.0025)))
+    # Tips on the skull: the average height of a ring can end up under the scalp
+    # and a ring in between (_split_fan), or the clearance pass pushes the flat lining up through the outside.
+    p_top, n_top = _cranium_ray_surface(probe, Vector((0.0, 0.0, 1.0)))
+    c_out = bm.verts.new(p_top + n_top * 0.022)
+    c_in = bm.verts.new(p_top + n_top * 0.0055)
     for r0, r1 in zip(O, O[1:]):
         for j in range(cols - 1):
             bm.faces.new((r1[j], r1[j + 1], r0[j + 1], r0[j]))
@@ -178,6 +189,8 @@ def _drape(bm: bmesh.types.BMesh, probe: BodyProbe, thetas: list[float], nlev: i
     bm.faces.new((O[0][-1], O[0][0], c_out))
     bm.faces.new((c_in, I[0][0], I[0][-1]))
     bm.faces.new((O[0][0], O[0][-1], I[0][-1], I[0][0]))
+    _split_fan(bm, probe, c_out)
+    _split_fan(bm, probe, c_in)
 
 
 def _frame(t: Vector, ref: Vector) -> tuple[Vector, Vector]:
@@ -385,23 +398,19 @@ def _mid_z(m: dict, c: float, dz: float = 0.022) -> float:
     return m["brow_top"] + dz - 0.030 * max(0.0, -c)
 
 
+NAPE_OFF_M = 0.0062
+CAP_COLUMNS = 28
+
+
 def _hairline_ring(probe: BodyProbe, m: dict, th: float, *, front_dz: float, front_off: float, side_off: float,
                    nape_drop: float, nape_off: float, sideburn: float = 0.0) -> tuple[Vector, Vector]:
     """Standard carved hairline: above brows in front, notched over the ears, tapered at the nape."""
-    c, s = math.cos(th), math.sin(th)
-    side = abs(s)
-    hb = m["hb"]
-    if c > 0.35:
-        z = m["brow_top"] + front_dz + 0.004 * side
-        off = front_off
-    elif side > 0.55 and c > -0.45:
-        in_front = max(0.0, min(1.0, (c + 0.15) / 0.50))
-        z = m["ear_top"] + 0.004 - sideburn * in_front
-        off = side_off
-    else:
-        z = m["ear_bot"] - nape_drop
-        off = nape_off
-    z = max(z, hb.zmin + 0.015)
+    z, nape = _hairline_z(th, front=m["brow_top"] + front_dz, sideburn=m["ear_top"] + 0.004 - sideburn,
+                          ear=m["ear_top"] + 0.004, nape=m["ear_bot"] - nape_drop)
+    front = max(0.0, min(1.0, (math.cos(th) - 0.2) / 0.45))
+    off = front_off * front + side_off * (1.0 - front)
+    off += (min(nape_off, NAPE_OFF_M) - off) * nape  # thins out into the neck, no ledge
+    z = max(z, m["hb"].zmin + 0.015)
     return _cranium_ring_point(probe, th, z, off), _cranium_ring_point(probe, th, z + 0.003, 0.005)
 
 
@@ -430,19 +439,12 @@ def build_hair_buzz_01(probe: BodyProbe) -> bmesh.types.BMesh:
 
     def r3(th):
         # Squared-off buzz hairline with slightly receded temples
-        c, s = math.cos(th), math.sin(th)
-        if c > 0.35:
-            z = m["brow_top"] + 0.013 + 0.010 * max(0.0, abs(s) - 0.25)
-            off = 0.0068
-        elif abs(s) > 0.55 and c > -0.45:
-            z = m["ear_top"] + 0.003
-            off = 0.0066
-        else:
-            z = m["ear_bot"] - 0.014
-            off = 0.0066
+        z, _nape = _hairline_z(th, front=m["brow_top"] + 0.013, sideburn=m["ear_top"] - 0.002,
+                               ear=m["ear_top"] + 0.003, nape=m["ear_bot"] - 0.014)
+        off = 0.0066
         return _cranium_ring_point(probe, th, z, off), _cranium_ring_point(probe, th, z + 0.002, 0.0048)
 
-    bm = _cap(probe, 14, [rt, r0, r1, r2, r3], crown_out=0.0088, crown_in=0.0050)
+    bm = _cap(probe, CAP_COLUMNS, [rt, r0, r1, r2, r3], crown_out=0.0088, crown_in=0.0050)
     return _finish("hair_buzz_01", bm, probe, lambda f, c: c.z > hb.cz + 0.06 and f.normal.z > 0.55,
                    shade_lo=0.72, min_clear=0.0045)
 
@@ -489,7 +491,7 @@ def build_hair_short_02(probe: BodyProbe) -> bmesh.types.BMesh:
         return _hairline_ring(probe, m, th, front_dz=0.011, front_off=0.012, side_off=0.0085,
                               nape_drop=0.008, nape_off=0.0085, sideburn=0.010)
 
-    bm = _cap(probe, 14, [r0, r1, r2, r3], crown_out=0.016)
+    bm = _cap(probe, CAP_COLUMNS, [r0, r1, r2, r3], crown_out=0.016)
 
     # Spiky textured top: chunky tufts on a staggered grid (the high ones drop under hats)
     k = 0
@@ -555,7 +557,7 @@ def build_hair_side_part_01(probe: BodyProbe) -> bmesh.types.BMesh:
         return _hairline_ring(probe, m, th, front_dz=0.040, front_off=0.010, side_off=0.0115,
                               nape_drop=0.010, nape_off=0.011, sideburn=0.014)
 
-    bm = _cap(probe, 14, [r0, r1, r2, r3], crown_out=0.011)
+    bm = _cap(probe, CAP_COLUMNS, [r0, r1, r2, r3], crown_out=0.011)
 
     b_part = 15.0
     brow_top = m["brow_top"]
@@ -641,7 +643,7 @@ def build_hair_undercut_01(probe: BodyProbe) -> bmesh.types.BMesh:
         return _hairline_ring(probe, m, th, front_dz=0.014, front_off=0.0066, side_off=0.0064,
                               nape_drop=0.012, nape_off=0.0064, sideburn=0.006)
 
-    bm = _cap(probe, 16, [r0, r1, r2, r3], crown_out=0.0072, crown_in=0.0048)
+    bm = _cap(probe, CAP_COLUMNS, [r0, r1, r2, r3], crown_out=0.0072, crown_in=0.0048)
     _tag(bm, bm.faces, 1)
 
     # Long top swept back and to the right, a clear step over the shaved sides
@@ -896,7 +898,7 @@ def _sleek_cap(probe: BodyProbe, m: dict, off: float = 0.0105, crown_out: float 
         return _hairline_ring(probe, m, th, front_dz=0.0085, front_off=0.0085, side_off=0.009,
                               nape_drop=0.004, nape_off=0.010)
 
-    return _cap(probe, 14, [r0, r1, r2, r3], crown_out=crown_out)
+    return _cap(probe, CAP_COLUMNS, [r0, r1, r2, r3], crown_out=crown_out)
 
 
 def _tail(bm, probe: BodyProbe, pts: list[tuple[float, float, float]], radii: list, seg: int = 6, phase: float = 0.3):
@@ -1024,7 +1026,7 @@ def build_hair_curly_01(probe: BodyProbe) -> bmesh.types.BMesh:
         return _hairline_ring(probe, m, th, front_dz=0.014, front_off=0.011, side_off=0.010,
                               nape_drop=0.006, nape_off=0.011, sideburn=0.006)
 
-    bm = _cap(probe, 14, [r0, r1, r2, r3], crown_out=0.016)
+    bm = _cap(probe, 22, [r0, r1, r2, r3], crown_out=0.016)  # the curls need the triangles
     k = 0
     # rows: (elevation phi deg, count, lobe radius, offset)
     for phi, count, rad in ((86, 1, 0.027), (68, 6, 0.025), (50, 9, 0.024), (33, 11, 0.022), (18, 12, 0.020)):

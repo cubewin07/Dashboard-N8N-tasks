@@ -30,6 +30,28 @@ ITEMS = [
 ]
 
 
+def _shells(bm: bmesh.types.BMesh, faces=None) -> list[list[bmesh.types.BMFace]]:
+    """Connected pieces of ``bm`` (or of ``faces``). Pieces that only share a welded edge stay apart."""
+    order = list(faces if faces is not None else bm.faces)
+    todo = set(order)
+    out = []
+    for first in order:
+        if first not in todo:
+            continue
+        todo.discard(first)
+        shell = [first]
+        for f in shell:  # grows while walking
+            for e in f.edges:
+                if len(e.link_faces) != 2:
+                    continue
+                for g in e.link_faces:
+                    if g in todo:
+                        todo.discard(g)
+                        shell.append(g)
+        out.append(shell)
+    return out
+
+
 def recalc_outward(bm: bmesh.types.BMesh, faces) -> None:
     """``recalc_face_normals``, then flip every closed shell that came out inside out.
 
@@ -39,18 +61,8 @@ def recalc_outward(bm: bmesh.types.BMesh, faces) -> None:
     """
     faces = [f for f in faces if f.is_valid]
     bmesh.ops.recalc_face_normals(bm, faces=faces)
-    todo = set(faces)
-    while todo:
-        shell = [todo.pop()]
-        closed = True
-        for f in shell:  # grows while walking
-            for e in f.edges:
-                if len(e.link_faces) != 2:
-                    closed = False
-                for g in e.link_faces:
-                    if g in todo:
-                        todo.discard(g)
-                        shell.append(g)
+    for shell in _shells(bm, faces):
+        closed = all(len(e.link_faces) > 1 for f in shell for e in f.edges)
         if not closed:
             continue
         o = shell[0].verts[0].co
@@ -355,6 +367,91 @@ def _cranium_ring_point(probe: BodyProbe, theta: float, z: float, offset_m: floa
     return hit + out_dir * offset_m
 
 
+def _unfold_rings(probe: BodyProbe, rings: list[list[Vector]], min_step: float = 0.012) -> list[list[Vector]]:
+    """Keep every column of a cap going down: a ring below the next one folds the shell over itself.
+
+    Rings are placed by latitude or by height, and the two orders can cross at the temples.
+    Such a ring moves halfway between its neighbours, on the skull, with its own offset.
+    """
+    out = [list(r) for r in rings]
+    for k in range(1, len(out) - 1):
+        for i, p in enumerate(out[k]):
+            above, below = out[k - 1][i], out[k + 1][i]
+            if p.z >= below.z + min_step:
+                continue
+            off = _signed_scalp_dist(probe, p)[0]
+            q, n = _cranium_ray_surface(probe, (0.5 * (above + below) - probe.head_center).normalized())
+            out[k][i] = q + n * off
+    return out
+
+
+def _crown_ring(probe: BodyProbe, ring: list[Vector]) -> list[list[Vector]]:
+    """A ring close to the top, so the crown is not a fan of long triangles meeting in a point."""
+    n = len(ring)
+    pts = []
+    for i, a in enumerate(ring):
+        p, nrm = _cranium_ray_surface(probe, _dir_from_theta_phi(2.0 * math.pi * i / n, math.radians(74)))
+        pts.append(p + nrm * _signed_scalp_dist(probe, a)[0])
+    return [pts, ring]
+
+
+def _split_fan(bm: bmesh.types.BMesh, probe: BodyProbe, tip: bmesh.types.BMVert) -> None:
+    """Put a ring halfway down the triangle fan around ``tip``, on the curve of the skull.
+
+    Long flat triangles cut through the scalp, and the clearance pass answers by pushing the
+    whole fan up: a lining then comes out through the hair above it.
+    """
+    mids = {}
+
+    def mid(v):
+        if v not in mids:
+            d = (v.co - probe.head_center).normalized() + (tip.co - probe.head_center).normalized()
+            p, n = _cranium_ray_surface(probe, d.normalized())
+            off = 0.5 * (_signed_scalp_dist(probe, v.co)[0] + _signed_scalp_dist(probe, tip.co)[0])
+            mids[v] = bm.verts.new(p + n * off)
+        return mids[v]
+
+    for f in list(tip.link_faces):
+        vs = list(f.verts)
+        k = vs.index(tip)
+        a, b = vs[(k + 1) % 3], vs[(k + 2) % 3]
+        bm.faces.remove(f)
+        bm.faces.new((tip, mid(a), mid(b)))
+        bm.faces.new((mid(a), a, b, mid(b)))
+
+
+def _refine_rings(probe: BodyProbe, rings: list[list[Vector]]) -> list[list[Vector]]:
+    """One extra ring in every band, on the curve of the skull instead of the straight chord."""
+    out = [rings[0]]
+    for r0, r1 in zip(rings, rings[1:]):
+        mid = []
+        for a, b in zip(r0, r1):
+            off = 0.5 * (_signed_scalp_dist(probe, a)[0] + _signed_scalp_dist(probe, b)[0])
+            p, n = _cranium_ray_surface(probe, (0.5 * (a + b) - probe.head_center).normalized())
+            mid.append(p + n * off)
+        out += [mid, r1]
+    return out
+
+
+def _hairline_z(th: float, *, front: float, sideburn: float, ear: float, nape: float) -> tuple[float, float]:
+    """Height of a short haircut's edge around the head, as one curve, and how far into the nape it is (0..1).
+
+    Forehead, down to the sideburn, up over the ear, down behind it, and a nape that is
+    lowest in the middle.
+    """
+    a = abs(math.degrees(math.atan2(math.sin(th), math.cos(th))))
+    keys = [(0.0, front), (50.0, front + 0.003), (74.0, sideburn), (90.0, ear), (107.0, ear),
+            (138.0, nape + 0.008), (180.0, nape)]
+    z = keys[-1][1]
+    for (a0, z0), (a1, z1) in zip(keys, keys[1:]):
+        if a <= a1:
+            t = (a - a0) / (a1 - a0)
+            z = z0 + (z1 - z0) * t * t * (3.0 - 2.0 * t)
+            break
+    t = max(0.0, min(1.0, (a - 100.0) / 40.0))
+    return z, t * t * (3.0 - 2.0 * t)
+
+
 def _torso_surface_point(bvh_list: list[BVHTree], z: float, theta: float, fallback_r: float = 0.055) -> tuple[Vector, Vector]:
     """Max outward radius from torso/neck BVHs at `(z, theta)` (`theta=0` -> front -Y)."""
     d = Vector((math.sin(theta), -math.cos(theta), 0.0))
@@ -553,7 +650,10 @@ HAT_CLEAR_M = 0.035
 HAIR_MAX_UNDER_HAT_M = 0.030
 """Hair must stay within this offset from the scalp between the band and the hatcut line."""
 HATCUT_ABOVE_BAND_M = 0.010
-"""Hatcut hair drops every face whose lowest vertex is above band + this."""
+"""Hatcut hair drops every face whose lowest vertex is above band + this..."""
+HATCUT_CLOSE_M = 0.0175
+HATCUT_TUCK_M = 0.024
+"""...except hair within CLOSE of the scalp, which goes on for TUCK more, out of sight inside the hat."""
 
 
 def hat_band_z(probe: BodyProbe) -> float:
@@ -570,7 +670,23 @@ def hatcut(bm: bmesh.types.BMesh, probe: BodyProbe) -> bmesh.types.BMesh:
     """Copy of hair ``bm`` with the crown removed (worn under items whose meta has hairClip=crown)."""
     out = bm.copy()
     cut_z = hat_band_z(probe) + HATCUT_ABOVE_BAND_M
-    drop = [f for f in out.faces if min(v.co.z for v in f.verts) > cut_z]
+
+    def dropped(f) -> bool:
+        low = min(v.co.z for v in f.verts)
+        if low <= cut_z:
+            return False
+        # Hair lying close to the head goes on up inside the hat, or skin shows under its rim.
+        close = all(_signed_scalp_dist(probe, v.co)[0] <= HATCUT_CLOSE_M for v in f.verts)
+        return not (close and low <= cut_z + HATCUT_TUCK_M)
+
+    drop = {f for f in out.faces if dropped(f)}
+    # A separate piece (bun, curl, swept top) that sits above the line goes as a whole: half of
+    # it would stick out through the hat. The largest shell is the cap itself.
+    shells = _shells(out)
+    for shell in sorted(shells, key=len)[:-1]:
+        if sum(f.calc_center_median().z for f in shell) / len(shell) > cut_z:
+            drop.update(shell)
+    drop = list(drop)
     bmesh.ops.delete(out, geom=drop, context="FACES")
     loose = [v for v in out.verts if not v.link_faces]
     if loose:

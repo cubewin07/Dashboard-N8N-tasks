@@ -10,7 +10,7 @@ import {
   type FaceAtlasConfig,
   type FaceRegions,
 } from './faceAnim'
-import { CHARACTER_CREASE_DEG, ensureSmoothNormals, HAIR_CREASE_DEG, reshapedNormals, smoothCornerValues } from './smoothNormals'
+import { CHARACTER_CREASE_DEG, ensureSmoothNormals, HAIR_CREASE_DEG, reshapedNormals, smoothCornerValues, spreadOverSurface } from './smoothNormals'
 import { tessellatedPart, tessellatePN } from './tessellate'
 import { tuckNecklineUnder, tuckSkinUnderClothes } from './tuckSkin'
 
@@ -1125,6 +1125,9 @@ function buildHairUvPairs(hairColor: string): ReadonlyArray<readonly [string, st
   ]
 }
 
+/** The painted highlight fades out over about this distance (P12-T25). */
+const HAIR_HI_FADE_M = 0.045
+
 const softHair = new WeakSet<THREE.BufferGeometry>()
 
 /**
@@ -1146,7 +1149,8 @@ export function softenHairHighlights(geometry: THREE.BufferGeometry): void {
     const row = Math.min(PALETTE_GRID - 1, Math.max(0, Math.floor(uv.getY(i) * PALETTE_GRID)))
     if (col === hi.col && row === hi.row) flags[i] = 1
   }
-  geometry.setAttribute('aHairHi', new THREE.Float32BufferAttribute(smoothCornerValues(geometry, flags, HAIR_CREASE_DEG), 1))
+  const soft = spreadOverSurface(geometry, smoothCornerValues(geometry, flags, HAIR_CREASE_DEG), HAIR_HI_FADE_M)
+  geometry.setAttribute('aHairHi', new THREE.Float32BufferAttribute(soft, 1))
   remapCellUvsInPlace(uv, 'hair_black_hi', 'hair_black')
 }
 
@@ -1191,6 +1195,7 @@ const FACE_FLAT_MARGIN_M = 0.006
 function roundBody(
   merged: THREE.BufferGeometry,
   keep: readonly (readonly [number, number])[],
+  hair: readonly (readonly [number, number])[],
   [faceStart, faceCount]: readonly [number, number],
 ): THREE.BufferGeometry {
   const pos = merged.getAttribute('position')
@@ -1198,7 +1203,11 @@ function roundBody(
   const v = new THREE.Vector3()
   for (let i = faceStart; i < faceStart + faceCount; i += 1) face.expandByPoint(v.fromBufferAttribute(pos, i))
   face.expandByScalar(FACE_FLAT_MARGIN_M)
-  const out = tessellatePN(merged, { keep, flatAt: (x, y, z) => face.containsPoint(v.set(x, y, z)) })
+  const out = tessellatePN(merged, {
+    keep,
+    convexOnly: hair,
+    flatAt: (x, y, z) => face.containsPoint(v.set(x, y, z)),
+  })
   out.boundingSphere = merged.boundingSphere?.clone() ?? null
   out.computeBoundingSphere = () => {}
   return out
@@ -1322,13 +1331,13 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
   const hatWorn = activeParts.some((p) => p.meta?.hairClip === 'crown')
   /** Vertex ranges the close-up copy leaves alone: hair cut to fit a hat, and the face. */
   const keepRanges: [number, number][] = []
+  const hairRanges: [number, number][] = []
   const clothes: THREE.BufferGeometry[] = []
   let topGeom: THREE.BufferGeometry | null = null
   let jacketGeom: THREE.BufferGeometry | null = null
   const pushHairRange = (hair: THREE.BufferGeometry): void => {
-    if (!hatWorn) return
     const start = toMerge.reduce((sum, g) => sum + g.getAttribute('position').count, 0)
-    keepRanges.push([start, start + hair.getAttribute('position').count])
+    ;(hatWorn ? keepRanges : hairRanges).push([start, start + hair.getAttribute('position').count])
   }
   const extraMeshes: THREE.Mesh[] = []
 
@@ -1557,7 +1566,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
     if (rounded === (roundedGeometry !== null)) return
     const from = mesh.geometry
     if (rounded) {
-      roundedGeometry = roundBody(mergedGeometry, keepRanges, [faceVertexStart, faceVertexCount])
+      roundedGeometry = roundBody(mergedGeometry, keepRanges, hairRanges, [faceVertexStart, faceVertexCount])
       mesh.geometry = roundedGeometry
     } else {
       mesh.geometry = mergedGeometry
