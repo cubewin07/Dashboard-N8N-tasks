@@ -16,7 +16,8 @@ const NECKLINE_MAX_DROP_M = 0.035
 /**
  * P12-T18: a collar worn under a jacket goes under it. Any point of the top that
  * sits above the jacket's surface near the neck is lowered to just below it;
- * so is the edge of its neckline right inside the jacket's opening. In place;
+ * so is the edge of its neckline right inside the jacket's opening. The caller
+ * leaves out high necks (`highNeck` in the garment's meta). In place;
  * returns how many points moved.
  */
 export function tuckNecklineUnder(top: THREE.BufferGeometry, jacket: THREE.BufferGeometry): number {
@@ -36,16 +37,19 @@ export function tuckNecklineUnder(top: THREE.BufferGeometry, jacket: THREE.Buffe
   const b = new THREE.Vector3()
   const c = new THREE.Vector3()
   const hit = new THREE.Vector3()
+  // The lowest cloth close under the highest: the jacket's shoulder, not the collar folded over it.
+  const hits: number[] = []
   const height = (x: number, z: number): number => {
     ray.origin.set(x, jacket.boundingBox!.max.y + 1, z)
-    let surface = -Infinity
+    hits.length = 0
     for (let t = 0; t < near.length; t += 3) {
       a.fromBufferAttribute(j, near[t]!)
       b.fromBufferAttribute(j, near[t + 1]!)
       c.fromBufferAttribute(j, near[t + 2]!)
-      if (ray.intersectTriangle(a, b, c, false, hit)) surface = Math.max(surface, hit.y)
+      if (ray.intersectTriangle(a, b, c, false, hit)) hits.push(hit.y)
     }
-    return surface
+    const highest = Math.max(...hits)
+    return Math.min(highest, ...hits.filter((y) => y > highest - NECKLINE_MAX_DROP_M))
   }
   let moved = 0
   for (let i = 0; i < p.count; i += 1) {

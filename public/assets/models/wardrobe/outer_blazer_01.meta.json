@@ -5,7 +5,7 @@
   "bases": {
     "female": {
       "file": "models/wardrobe/outer_blazer_01_f.glb",
-      "tris": 662,
+      "tris": 694,
       "hideRegions": [
         "chest",
         "belly",
@@ -21,7 +21,7 @@
     },
     "male": {
       "file": "models/wardrobe/outer_blazer_01_m.glb",
-      "tris": 662,
+      "tris": 694,
       "hideRegions": [
         "chest",
         "belly",

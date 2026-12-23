@@ -982,6 +982,8 @@ export interface WardrobePartMeta {
   scale?: number
   /** A worn item that clips the hair's crown (hats): the hair is the hat-cut variant. */
   hairClip?: 'crown'
+  /** Stays in sight above a jacket instead of being tucked under it (P12-T20). */
+  highNeck?: boolean
 }
 
 export interface WardrobePartInput {
@@ -1348,7 +1350,7 @@ export function assembleCharacter(input: AssembleCharacterInput): AssembledChara
     if (kind === 'skinned') {
       partGeom = bakeMorphGeometry(srcGeom, morphSummary, morphTargetDictionary)
       if (surfaceForSlot(part.slot) !== CHAR_SURFACE.hair) clothes.push(partGeom)
-      if (part.slot === 'top') topGeom = partGeom
+      if ((part.slot === 'top' || part.slot === 'fullbody') && !part.meta?.highNeck) topGeom = partGeom
       if (part.slot === 'outer') jacketGeom = partGeom
       bakeTintColors(partGeom, swatches)
       const uv = ensureFloatUvAttribute(partGeom)

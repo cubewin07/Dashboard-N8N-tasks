@@ -5,7 +5,7 @@
   "bases": {
     "female": {
       "file": "models/wardrobe/fullbody_dress_office_01_f.glb",
-      "tris": 658,
+      "tris": 690,
       "hideRegions": [
         "belly",
         "hips",

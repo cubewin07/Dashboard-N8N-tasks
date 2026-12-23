@@ -5,7 +5,7 @@
   "bases": {
     "female": {
       "file": "models/wardrobe/fullbody_jumpsuit_01_f.glb",
-      "tris": 1040,
+      "tris": 1072,
       "hideRegions": [
         "chest",
         "belly",
@@ -22,9 +22,8 @@
     },
     "male": {
       "file": "models/wardrobe/fullbody_jumpsuit_01_m.glb",
-      "tris": 1040,
+      "tris": 1072,
       "hideRegions": [
-        "chest",
         "belly",
         "hips",
         "thigh_l",
@@ -40,7 +39,7 @@
           0.6
         ]
       },
-      "maxPenetrationMm": 3.83
+      "maxPenetrationMm": 3.12
     }
   }
 }

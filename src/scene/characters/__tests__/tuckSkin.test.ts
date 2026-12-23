@@ -46,4 +46,16 @@ describe('P12-T18 tuckNecklineUnder', () => {
     expect(p.getY(4)).toBeCloseTo(1.4 - NECKLINE_CLEAR_M, 5) // the edge right beside the jacket
     expect(p.getY(5)).toBeCloseTo(1.44, 5) // a tall neck
   })
+
+  it('P12-T20: goes under the shoulder, not just under the jacket collar folded over it', () => {
+    const shoulder = new THREE.RingGeometry(0.06, 0.3, 24).rotateX(-Math.PI / 2).translate(0, 1.4, 0).toNonIndexed()
+    const folded = new THREE.RingGeometry(0.06, 0.12, 24).rotateX(-Math.PI / 2).translate(0, 1.415, 0).toNonIndexed()
+    const jacket = new THREE.BufferGeometry()
+    const both = [...shoulder.getAttribute('position').array, ...folded.getAttribute('position').array]
+    jacket.setAttribute('position', new THREE.Float32BufferAttribute(both, 3))
+    const shirt = new THREE.BufferGeometry()
+    shirt.setAttribute('position', new THREE.Float32BufferAttribute([0.1, 1.41, 0], 3))
+    expect(tuckNecklineUnder(shirt, jacket)).toBe(1)
+    expect(shirt.getAttribute('position').getY(0)).toBeCloseTo(1.4 - NECKLINE_CLEAR_M, 5)
+  })
 })

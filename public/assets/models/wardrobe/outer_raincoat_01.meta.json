@@ -5,7 +5,7 @@
   "bases": {
     "female": {
       "file": "models/wardrobe/outer_raincoat_01_f.glb",
-      "tris": 746,
+      "tris": 778,
       "hideRegions": [
         "chest",
         "belly",
@@ -24,7 +24,7 @@
     },
     "male": {
       "file": "models/wardrobe/outer_raincoat_01_m.glb",
-      "tris": 746,
+      "tris": 778,
       "hideRegions": [
         "chest",
         "belly",

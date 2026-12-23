@@ -33,6 +33,7 @@ RAY_MAX_M = 0.045
 RAY_START_M = 0.0004
 EDGE_IGNORE_M = fit.HIDE_BOUNDARY_DEPTH_M  # 15 mm band along the outer garment's open edges
 FACING_DOT = 0.45
+TUCK_BAND_M = 0.09  # NECKLINE_BAND_M in src/scene/characters/tuckSkin.ts
 LAYER_PAIRS = (("bottom", "top"), ("top", "outer"), ("fullbody", "outer"))  # (inner slot, outer slot)
 
 
@@ -43,6 +44,12 @@ class Garment:
 
     def __init__(self, path: Path, limits: dict[str, list[float]]):
         self.limits = limits
+        self.is_jacket = path.name.startswith("outer_")
+        # The app lowers a top's neckline and shoulders below a jacket when a person is put together
+        # (``tuckNecklineUnder``, P12-T18), except garments whose meta says ``highNeck``.
+        meta = path.with_name(path.stem.rsplit("_", 1)[0] + ".meta.json")
+        high = meta.exists() and json.loads(meta.read_text(encoding="utf-8")).get("highNeck", False)
+        self.tucks = path.name.startswith(("top_", "fullbody_")) and not high
         before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=str(path))
         new = [o for o in bpy.data.objects if o not in before]
@@ -126,8 +133,9 @@ def poke_hits(inner: Garment, outer: Garment, combo: dict[str, float]):
     """Yield ``(penetration_m, outer_face_index, inner_normal_dot_face_normal)`` per poking inner vertex."""
     iv, ivn, _ifn, _ibvh, _ie = inner.at(combo)
     _ov, _ovn, ofn, obvh, oedge = outer.at(combo)
+    tucked_from = max(v.z for v in _ov) - TUCK_BAND_M if inner.tucks and outer.is_jacket else float("inf")
     for p, n in zip(iv, ivn):
-        if n.length_squared < 1e-12:
+        if n.length_squared < 1e-12 or p.z > tucked_from:
             continue
         loc, _nrm, idx, dist = obvh.ray_cast(p + n * RAY_START_M, -n, RAY_MAX_M)
         if idx is None or dist is None:

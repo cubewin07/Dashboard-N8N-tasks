@@ -19,7 +19,7 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-from lib import bodyshape, charexport, export, fit, garments, layerfollow  # noqa: E402
+from lib import bodyshape, charexport, collar, export, fit, garments, layerfollow  # noqa: E402
 from lib.layering import Garment, load_rows  # noqa: E402
 import items_skinned  # noqa: E402
 
@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
 
         for item in todo:
             raw_bm, fit_kw = item.build(ctx)
-            bm, w, d = fit.fit_free_mesh(raw_bm, body, **fit_kw)
+            bm, w, d = fit.fit_free_mesh(raw_bm, body, **collar.fit_kwargs(raw_bm, fit_kw, body.ext_bvh_basis))
             keep_bm = bm.copy() if item.slot == "outer" else None
             keep_d = {k: [x.copy() for x in v] for k, v in d.items()} if keep_bm is not None else None
             try:

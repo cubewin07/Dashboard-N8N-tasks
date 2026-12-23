@@ -23,9 +23,9 @@ import math
 
 import bmesh
 from mathutils import Vector
-from mathutils.bvhtree import BVHTree
 
 from items_skinned import register
+from lib import collar as neck_collar
 from lib.garments import add_quad, ensure_outward_normals, paint_faces
 
 N = 16  # torso columns: c=0 → +X (character's left), 4 → +Y (back), 8 → −X, 12 → −Y (front)
@@ -50,70 +50,6 @@ def _add_face(bm, verts, zones, swatch, tint, shade, out_ref: Vector | None = No
     return f
 
 
-def _settle_collar(bm: bmesh.types.BMesh, ref: dict) -> None:
-    """Set the collar again after the fit (P12-T18).
-
-    The fit pushes every vertex clear of the body on its own. Over the shoulders that moved the
-    neck edge up to the collar standing on it, so the two crossed and the collar looked torn.
-    """
-    top = ref["top"]
-    centre = sum((v.co for v in top), Vector()) / len(top)
-
-    def outward(v) -> Vector:
-        d = Vector((v.co.x - centre.x, v.co.y - centre.y, 0.0))
-        return d.normalized() if d.length > 1e-6 else Vector((0.0, -1.0, 0.0))
-
-    # Even out the edge round the back and sides (the front keeps its neckline).
-    for _ in range(3):
-        z = [v.co.z for v in top]
-        for c, v in enumerate(top):
-            if abs(((c - FRONT + N / 2) % N) - N / 2) > 2.5:
-                v.co.z = max(z[c], 0.5 * (z[c - 1] + z[(c + 1) % N]))
-
-    if "rim" in ref:
-        for t, r in zip(top, ref["rim"], strict=True):
-            r.co = t.co - outward(t) * 0.002 + Vector((0.0, 0.0, 0.010))
-        return
-
-    stand, flap = ref["stand"], ref["flap"]
-    # The flap is open in front: its middle point has no faces and is gone by now.
-    collar = {v for v in (*stand, *flap) if v.is_valid}
-    bm.verts.index_update()
-    shirt = BVHTree.FromPolygons(
-        [v.co.copy() for v in bm.verts],
-        [[v.index for v in f.verts] for f in bm.faces if not collar.intersection(f.verts)],
-    )
-    clear = 0.005
-
-    def lack(p: Vector) -> Vector:
-        loc, n, _i, _d = shirt.find_nearest(p)
-        if loc is None:
-            return Vector()
-        if n.dot(Vector((loc.x, loc.y, 0.1))) < 0.0:
-            n = -n
-        return n * max(0.0, clear - (p - loc).dot(n))
-
-    for c, (t, s, f) in enumerate(zip(top, stand, flap, strict=True)):
-        out = outward(t)
-        front = max(0.0, -math.sin(_ang(c)))
-        s.co = t.co + out * 0.004 + Vector((0.0, 0.0, 0.014 if front < 0.3 else 0.010))
-        if not f.is_valid:
-            continue
-        drop = 0.020 + ((0.012 if ref["polo"] else 0.018) if c in (11, 13) else 0.0)
-        f.co = s.co + out * 0.013 - Vector((0.0, 0.0, drop))
-    for _ in range(6):
-        for c, f in enumerate(flap):
-            g = flap[(c + 1) % N]
-            if not f.is_valid:
-                continue
-            f.co += lack(f.co)
-            if not g.is_valid:
-                continue
-            d = lack((f.co + g.co) * 0.5)
-            f.co += d
-            g.co += d
-
-
 def _build_top(
     ctx,
     *,
@@ -122,7 +58,6 @@ def _build_top(
     sleeve_len: float | None = None,
     neck: str = "crew",
     collar: str | None = "rim",
-    settle: dict | None = None,
     off_hips: float = 0.023,
     off_chest: float = 0.019,
     off_sleeve: float = 0.0175,
@@ -301,8 +236,8 @@ def _build_top(
         for c in range(N):
             c2 = (c + 1) % N
             quad((top_ring[c], top_ring[c2], rim[c2], rim[c]), "collar", 0.86)
-        if settle is not None:
-            settle.update(top=top_ring, rim=rim)
+        neck_collar.remember(bm, top=top_ring, rim=rim)
+        neck_collar.line(bm, bm.verts.new, lambda vs: quad(vs, "collar", 0.74), rim)
     elif collar in ("shirt", "polo"):
         polo = collar == "polo"
         stand = []
@@ -331,8 +266,8 @@ def _build_top(
                 # the flap folds down, so orient it explicitly (outward from the neck axis)
                 ref = Vector((0.0, 0.0, 0.5 * (stand[c].co.z + flap[c].co.z)))
                 quad((stand[c], stand[c2], flap[c2], flap[c]), "collar", 1.0, out_ref=ref)
-        if settle is not None:
-            settle.update(top=top_ring, stand=stand, flap=flap, polo=polo)
+        neck_collar.remember(bm, top=top_ring, stand=stand, flap=flap, point=0.012 if polo else 0.018)
+        neck_collar.line(bm, bm.verts.new, lambda vs: quad(vs, "collar", 0.80), stand)
     elif collar == "turtle":
         # Neck tube (snug, stays under the jaw: top ≤ neck top − 5 mm), then a folded roll.
         z0 = top_ring[0].co.z
@@ -544,10 +479,6 @@ def _fit_kwargs(ctx, off_sleeve: float, off_hem: float, extra_offset=None) -> di
     }
 
 
-def _settled(kwargs: dict, ref: dict) -> dict:
-    return {**kwargs, "post_push_fn": lambda bm: _settle_collar(bm, ref)}
-
-
 # ---------------------------------------------------------------------------------------------
 # Items
 # ---------------------------------------------------------------------------------------------
@@ -558,84 +489,76 @@ A = "accent"
 
 
 def build_tshirt_v(ctx):
-    settle: dict = {}
     bm = _build_top(
-        ctx, settle=settle, parts={"body": ("white", P)}, sleeve="short", neck="v", v_depth=0.085, collar="rim",
+        ctx, parts={"body": ("white", P)}, sleeve="short", neck="v", v_depth=0.085, collar="rim",
     )
-    return bm, _settled(_fit_kwargs(ctx, 0.0175, 0.0235), settle)
+    return bm, _fit_kwargs(ctx, 0.0175, 0.0235)
 
 
 def build_tshirt_graphic(ctx):
-    settle: dict = {}
     bm = _build_top(
-        ctx, settle=settle,
+        ctx,
         parts={"body": ("white", P), "graphic_s": ("white", S), "graphic_a": ("white", A)},
         sleeve="short", neck="crew", collar="rim", graphic=True,
     )
-    return bm, _settled(_fit_kwargs(ctx, 0.0175, 0.0235), settle)
+    return bm, _fit_kwargs(ctx, 0.0175, 0.0235)
 
 
 def build_polo(ctx):
-    settle: dict = {}
     bm = _build_top(
-        ctx, settle=settle,
+        ctx,
         parts={"body": ("white", P), "collar": ("white", A), "cuff": ("white", A), "button": ("white", A)},
         sleeve="short", neck="shirt", collar="polo", cuff_len=0.022, placket=0.075, buttons=2,
     )
-    return bm, _settled(_fit_kwargs(ctx, 0.0175, 0.0235), settle)
+    return bm, _fit_kwargs(ctx, 0.0175, 0.0235)
 
 
 def build_shirt_short(ctx):
-    settle: dict = {}
     bm = _build_top(
-        ctx, settle=settle,
+        ctx,
         parts={"body": ("white", P), "collar": ("white", S), "cuff": ("white", P), "button": ("white", S)},
         sleeve="short", neck="shirt", collar="shirt", placket=0.40, buttons=5, pocket=True,
     )
-    return bm, _settled(_fit_kwargs(ctx, 0.0175, 0.0235), settle)
+    return bm, _fit_kwargs(ctx, 0.0175, 0.0235)
 
 
 def build_blouse(ctx):
-    settle: dict = {}
     bm = _build_top(
-        ctx, settle=settle,
+        ctx,
         parts={"body": ("white", P), "bow": ("white", A)},
         sleeve="short", sleeve_len=ctx.upper_arm_s * 0.78, neck="crew", collar="rim",
         off_sleeve=0.0165, cuff_flare=0.0035, bow=True,
     )
-    return bm, _settled(_fit_kwargs(ctx, 0.0170, 0.0235), settle)
+    return bm, _fit_kwargs(ctx, 0.0170, 0.0235)
 
 
 def build_sweater(ctx):
-    settle: dict = {}
     bm = _build_top(
-        ctx, settle=settle,
+        ctx,
         parts={"body": ("white", P), "hem": ("white", A), "cuff": ("white", A), "collar": ("white", A)},
         sleeve="long", neck="crew", collar="rim", off_hips=0.024, off_chest=0.0195, off_sleeve=0.0185,
         cuff_len=0.040, hem_rib=True,
     )
-    return bm, _settled(_fit_kwargs(ctx, 0.0185, 0.024), settle)
+    return bm, _fit_kwargs(ctx, 0.0185, 0.024)
 
 
 def build_vest_knit(ctx):
-    settle: dict = {}
     bm = _build_top(
-        ctx, settle=settle,
+        ctx,
         parts={"body": ("white", P), "bib": ("white", S), "collar": ("white", S), "sleeve": ("white", S),
                "cuff": ("white", S), "armhole": ("white", S)},
         sleeve="long", neck="v", v_depth=0.090, collar="shirt", shirt_under=True, hem_rib=True,
         off_hips=0.024, off_chest=0.0195, off_sleeve=0.0175,
     )
-    return bm, _settled(_fit_kwargs(ctx, 0.0175, 0.024), settle)
+    return bm, _fit_kwargs(ctx, 0.0175, 0.024)
 
 
 def build_tank(ctx):
-    settle: dict = {}
     bm = _build_top(
-        ctx, settle=settle, parts={"body": ("white", P)}, sleeve="none", neck="scoop", scoop_front=0.075,
+        ctx, parts={"body": ("white", P)}, sleeve="none", neck="scoop", scoop_front=0.075,
         scoop_back=0.035, side_pull=0.95, collar="rim",
     )
-    return bm, _settled(_fit_kwargs(ctx, 0.0175, 0.0235), settle)
+    return bm, _fit_kwargs(ctx, 0.0175, 0.0235)
 
 
 def build_turtleneck(ctx):
@@ -663,4 +586,5 @@ for _id, _fn, _bases in [
     ("top_tank_01", build_tank, BOTH),
     ("top_turtleneck_01", build_turtleneck, BOTH),
 ]:
-    register(_id, "top", _bases, _fn)
+    # ``highNeck``: stays in sight above a jacket instead of being tucked under it.
+    register(_id, "top", _bases, _fn, meta={"highNeck": True} if _fn is build_turtleneck else None)

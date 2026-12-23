@@ -41,6 +41,7 @@ export interface WardrobeSkinnedMeta {
   bases: Partial<Record<CharacterBase, WardrobeSkinnedBaseMeta>>
   /** Worn hats: `crown` makes the runtime load the hair's `hatcut` geometry instead. */
   hairClip?: 'crown'
+  highNeck?: boolean
   /** Hair only: the variant without the crown, used under hats. */
   hatcut?: string
 }
@@ -54,6 +55,7 @@ export interface WardrobeRigidMeta {
   bases: Partial<Record<CharacterBase, WardrobeRigidBaseMeta>>
   /** Worn hats: `crown` makes the runtime load the hair's `hatcut` geometry instead. */
   hairClip?: 'crown'
+  highNeck?: boolean
   /** Hair only: the variant without the crown, used under hats. */
   hatcut?: string
 }

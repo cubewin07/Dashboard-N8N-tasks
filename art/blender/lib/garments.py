@@ -19,7 +19,7 @@ import bmesh
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-from lib import charexport, fit
+from lib import charexport, collar, fit
 
 # ---------------------------------------------------------------------------
 # Dynamic Body Surface Sampler (never hardcodes body dimensions)
@@ -388,6 +388,7 @@ def _build_top_mesh(
                         Vector((cv.x + out.x, cv.y + out.y, cv.z - point_drop))
                     )
                 )
+            collar.remember(bm, top=neck_ring, stand=collar_ring, flap=flap_ring)
             for c in range(N):
                 c2 = (c + 1) % N
                 _add_quad(
@@ -406,8 +407,10 @@ def _build_top_mesh(
                         c_sw,
                         tint=c_tint,
                         shade=1.0,
+                        out_ref=Vector((0.0, 0.0, collar_ring[c].co.z - 0.05)),
                     )
         else:
+            collar.remember(bm, top=neck_ring, rim=collar_ring, rim_up=0.012)
             for c in range(N):
                 c2 = (c + 1) % N
                 _add_quad(
@@ -418,6 +421,7 @@ def _build_top_mesh(
                     tint="primary",
                     shade=c_shade,
                 )
+        collar.line(bm, bm.verts.new, lambda vs: _add_quad(bm, vs, face_zones, c_sw, tint=c_tint, shade=0.78), collar_ring)
 
     # Hoodie drawstring accents & front kangaroo pocket
     if has_hood and secondary_swatch:
@@ -852,6 +856,9 @@ def _build_dress_mesh(
             pt.z = z_cur
         neck_ring.append(bm.verts.new(pt))
     rings.append(neck_ring)
+
+    collar.remember(bm, top=neck_ring)
+    collar.line(bm, bm.verts.new, lambda vs: _add_quad(bm, vs, face_zones, swatch, tint="primary", shade=0.74), neck_ring)
 
     # Armhole windows on arm_bot, bust, arm_mid up to arm_top
     left_skip = {(r_arm_bot, 15), (r_arm_bot, 0), (r_bust, 15), (r_bust, 0), (r_arm_mid, 15), (r_arm_mid, 0)}
