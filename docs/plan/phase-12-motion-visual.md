@@ -105,7 +105,17 @@ Checked, no change: elevator doors are already smoothstep-eased, and camera-cont
 ### T18 Collars and necklines (`items_skinned/tops.py`, `tuckSkin.ts`)
 - The fit pushes each vertex clear of the body on its own, which moved the neck edge up through the collar standing on it: polo and shirt collars looked torn, rolled necklines had spikes. The neck edge is now evened out and the collar set again after the fit, 5 mm clear of the shirt. Eight tops rebuilt (`top_tshirt_v`, `_graphic`, `polo`, `shirt_short`, `blouse`, `sweater`, `vest_knit`, `tank`); triangle counts and `hideRegions` unchanged.
 - Under a jacket, a top's collar and neck edge are tucked below the jacket. A turtleneck stays in sight.
-- Not done: the blazer's own collar still has a small spike at the back of the neck.
+
+### T19 Hair shapes (`tessellate.ts`, `assemble.ts`, `items_rigid/starters.py`, `items_rigid/hair.py`)
+- Hair may bulge up to 9 mm when it is rounded (cloth stays at 4 mm), and close-up bodies round it a second time: no pointed crowns. Under a hat it stays exactly as it was cut.
+- The bob was a wide triangle; it now follows the head and turns in at the ends. The fringes of `hair_bob_bangs_01` and `hair_long_wavy_01` start under the crown instead of cutting jagged edges into it. Their `_hatcut` versions are rebuilt too.
+
+### T20 Every neckline (`art/blender/lib/collar.py`, `garments.py`, `fullbody_outer.py`, `tops.py`, `tuckSkin.ts`)
+- The T18 collar fix covered eight tops. It moved to `lib/collar.py` and now serves every top, one-piece and jacket. Folded collars clear the cloth over their whole surface, then sink onto the shoulder at the back and sides.
+- Necklines have an inside (32 triangles): before, one looked through the collar at the far shoulder or the wall behind. Not on stand and ribbed collars (ao dai, cardigan, bomber), where it would press into large bodies.
+- A garment with `highNeck` in its meta (the turtleneck) stays in sight above a jacket; every other top and one-piece is tucked under the jacket's shoulder, not only under its collar. The layering test (`catalog:layering`) skips that tucked band for the same reason.
+- 17 garments rebuilt. Fit limits are unchanged, except that the male suit now allows Heavy up to 0.7 (was 0.65). Four items no longer hide the chest skin (jumpsuit male; polo, short-sleeved shirt and knit vest female); T17 keeps it under the cloth.
+- Not done: a small nick in the office dress's collar, and a thin line of shirt that can show behind the blazer's collar.
 
 ## 4. Design choices
 | # | Topic | Options | Choice | Reason | Revisit if |
@@ -137,6 +147,8 @@ Checked, no change: elevator doors are already smoothstep-eased, and camera-cont
 | D25 (2026-12-22) | Round outlines | denser models from Blender · subdivide in the browser | **Subdivide in the browser** | ~95 wardrobe items index the body's triangles (hide ranges, fits); subdividing after assembly touches none of them and adds no download | A body v2 is planned |
 | D26 (2026-12-22) | Who gets a round body | everyone · near the camera only | **Near, followed or selected** | Everyone would add about 1 M triangles to the overview (budget 1.5 M) and a few MB per person; far away the difference is under a pixel | – |
 | D27 (2026-12-22) | Turn, sit and get-up motion | new clips and director poses · renderer layers | **Renderer layers** | Works between any two clips; the director and golden logs stay unchanged | – |
+| D28 (2026-12-23) | See-through necklines | double-sided cloth · an inner band | **Inner band** | Double-sided drawing affects the whole shared material (skin, hair, face too); the band is 32 triangles on the garments that need it | – |
+| D29 (2026-12-23) | Which tops stay above a jacket | measure the neck height · a flag in the garment's meta | **Flag `highNeck`** | The generator knows what it built; a height threshold would be a guess for every new item | – |
 
 ## 5. Measurements
 Measured in this container with SwiftShader (frame rates are meaningless there). Motion: rendered positions of everyone on the lobby floor, sampled every animation frame for 12 s at 1×; "abrupt" = an acceleration above 20 m/s² (a dead start, stop or corner snap).
@@ -154,12 +166,13 @@ Measured in this container with SwiftShader (frame rates are meaningless there).
 | Frame time p50 under SwiftShader, overview at 30×, legend open / closed (2026-12-17) | 205 / 202 ms | 227 / 224 ms (it was 377 / 258 ms with the backdrop blur, see D14) |
 
 | P12-T13…T17, 80 people, overview / floor / follow (2026-12-22): triangles | 457 k / 161 k / 145 k | 537 k / 191 k / 173 k |
+| P12-T19/T20, same scene (2026-12-23): triangles | 537 k / 191 k / 173 k | 549 k / 187 k / 207 k (draw calls 243 / 128 / 88) |
 | Same: draw calls (they vary by about ±15 with who is in view) | 257 / 138 / 92 | 252 / 137 / 71 |
 | Building one round body (5 000 triangles, Node in this container) | – | 20–25 ms, one every 3 frames |
 | Character assembly (once per asset, crease smoothing) | – | ~0.4 ms per 3 000-vertex part, cached for everyone who wears it |
 | Animation library (`library.glb`) | 165 KB | 286 KB (30 fps keys, 6 s idle, 4 fidgets) |
 
-Screenshots (left before, right after): `docs/screenshots/p12/characters-before-after.png` (top before, bottom after: shading, stance, head); `characters-polish-2.png` (surface shading before/after, then three fidgets); `characters-polish-3.png` (T13–T18, top before, bottom after: standing, talking, polo collar); `docs/screenshots/p12/before-after-overview-noon.png`, `before-after-overview-night.png`, `before-after-floor-night.png`; 2D: `phone-375.png` (tab bar pill, "Thêm" sheet with its close button).
+Screenshots (left before, right after): `docs/screenshots/p12/characters-before-after.png` (top before, bottom after: shading, stance, head); `characters-polish-2.png` (surface shading before/after, then three fidgets); `characters-polish-3.png` (T13–T18, top before, bottom after: standing, talking, polo collar); `characters-polish-4.png` (T19–T20, top before, bottom after: three hairstyles, three necklines); `docs/screenshots/p12/before-after-overview-noon.png`, `before-after-overview-night.png`, `before-after-floor-night.png`; 2D: `phone-375.png` (tab bar pill, "Thêm" sheet with its close button).
 
 ## 6. Test checklist for the human
 1. Office at 30×, follow someone: no stutter at the start and end of walks, slight lean while walking, the head turns into turns, steps match the speed. Repeat at 120×.
@@ -182,3 +195,5 @@ Screenshots (left before, right after): `docs/screenshots/p12/characters-before-
 18. Watch someone arrive and turn to face a desk or a person: their feet take small steps.
 19. Watch someone sit down and get up: they lean forward, and their shoes stay on the floor.
 20. Wardrobe → Khuôn mặt: polo and short-sleeved shirt have a clean collar; put a blazer over one: no shirt shows through its shoulders.
+21. Wardrobe → Khuôn mặt: try every hairstyle, then a hat on the bob: crowns are round, nothing pokes through the hat.
+22. Go through the tops, dresses and jackets: no torn collars, and you do not see through a neckline to the wall behind.
