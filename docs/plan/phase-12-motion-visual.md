@@ -115,6 +115,7 @@ Checked, no change: elevator doors are already smoothstep-eased, and camera-cont
 - Necklines have an inside (32 triangles): before, one looked through the collar at the far shoulder or the wall behind. Not on stand and ribbed collars (ao dai, cardigan, bomber), where it would press into large bodies.
 - A garment with `highNeck` in its meta (the turtleneck) stays in sight above a jacket; every other top and one-piece is tucked under the jacket's shoulder, not only under its collar. The layering test (`catalog:layering`) skips that tucked band for the same reason.
 - 17 garments rebuilt. Fit limits are unchanged, except that the male suit now allows Heavy up to 0.7 (was 0.65). Four items no longer hide the chest skin (jumpsuit male; polo, short-sleeved shirt and knit vest female); T17 keeps it under the cloth.
+- To do on the Mac (the container's Blender cannot read the compressed models): refresh the 20 thumbnails with `npm run thumbs:render -- --only fullbody_dress_office_01,fullbody_dress_simple_01,fullbody_jumpsuit_01,fullbody_suit_set_01,hair_bob_01,hair_bob_bangs_01,hair_long_wavy_01,outer_blazer_01,outer_raincoat_01,top_blouse_01,top_hoodie_01,top_polo_01,top_shirt_office_01,top_shirt_short_01,top_sweater_01,top_tank_01,top_tshirt_crew_01,top_tshirt_graphic_01,top_tshirt_v_01,top_vest_knit_01`, then `npm run assets:manifest && npm run assets:credits`.
 - Not done: a small nick in the office dress's collar, and a thin line of shirt that can show behind the blazer's collar.
 
 ## 4. Design choices
